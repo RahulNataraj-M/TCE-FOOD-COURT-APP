@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../config/app_config.dart';
@@ -35,18 +37,13 @@ class MenuRepository {
   Future<List<MenuItem>> fetchMenu() async {
     try {
       final snapshot = await _menu.orderBy('name').get();
-
-      final items = <MenuItem>[];
-      for (final doc in snapshot.docs) {
-        final item = MenuItem.fromMap(doc.data(), docId: doc.id);
-        if (item.isValid && item.available) items.add(item);
-      }
-      if (items.isNotEmpty) {
+      final items = _availableItems(snapshot);
+      if (snapshot.docs.isNotEmpty) {
         await _localDatabase?.cacheMenu(items);
       }
       return items;
     } on Object {
-      final cached = await _localDatabase?.readMenu() ?? const <MenuItem>[];
+      final cached = await _readAvailableCachedMenu();
       if (cached.isNotEmpty) return cached;
       rethrow;
     }
@@ -57,6 +54,92 @@ class MenuRepository {
   /// Used by the admin panel. Throws a [FirebaseException] if the read fails.
   Future<List<MenuItem>> fetchAllMenu() async {
     final snapshot = await _menu.orderBy('name').get();
+    return _allItems(snapshot);
+  }
+
+  /// Streams the available menu ordered by name, re-emitting whenever the
+  /// `menu_items` collection changes. Used by the student-facing screens so
+  /// admin edits show up without a manual refresh.
+  ///
+  /// The last cached menu is emitted first so a cold start or an offline launch
+  /// renders immediately instead of waiting for Firestore. Every successful
+  /// snapshot refreshes that cache (including clearing it when an admin marks
+  /// all items unavailable), and a stream failure keeps the cached menu instead
+  /// of discarding it.
+  Stream<List<MenuItem>> watchMenu() {
+    return watchMenuState().map((state) => state.items);
+  }
+
+  /// Like [watchMenu], but also reports whether Firestore contains any
+  /// `menu_items` documents (`hasRemoteDocs`) so callers can distinguish an
+  /// unseeded database from a menu where all items are currently unavailable.
+  Stream<({List<MenuItem> items, bool hasRemoteDocs})> watchMenuState() {
+    late StreamController<({List<MenuItem> items, bool hasRemoteDocs})>
+        controller;
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? serverSubscription;
+    var cached = const <MenuItem>[];
+    var cancelled = false;
+
+    Future<void> start() async {
+      cached = await _readAvailableCachedMenu();
+      if (cancelled) return;
+      if (cached.isNotEmpty) {
+        controller.add((items: cached, hasRemoteDocs: true));
+      }
+
+      serverSubscription = _menu
+          .orderBy('name')
+          .snapshots()
+          .listen(
+            (snapshot) async {
+              final items = _availableItems(snapshot);
+              final hasRemoteDocs = snapshot.docs.isNotEmpty;
+              if (hasRemoteDocs) {
+                await _localDatabase?.cacheMenu(items);
+              }
+              if (!cancelled) {
+                controller.add((items: items, hasRemoteDocs: hasRemoteDocs));
+              }
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              if (!controller.isClosed && cached.isEmpty) {
+                controller.addError(error, stackTrace);
+              }
+            },
+            onDone: () {
+              if (!controller.isClosed) controller.close();
+            },
+          );
+    }
+
+    controller =
+        StreamController<({List<MenuItem> items, bool hasRemoteDocs})>(
+      onListen: () => unawaited(start()),
+      onCancel: () {
+        cancelled = true;
+        serverSubscription?.cancel();
+      },
+    );
+
+    return controller.stream;
+  }
+
+  /// Streams every menu item ordered by name, including unavailable ones.
+  /// Used by the admin panel so its list stays in sync in real time.
+  Stream<List<MenuItem>> watchAllMenu() {
+    return _menu.orderBy('name').snapshots().map(_allItems);
+  }
+
+  List<MenuItem> _availableItems(QuerySnapshot<Map<String, dynamic>> snapshot) {
+    final items = <MenuItem>[];
+    for (final doc in snapshot.docs) {
+      final item = MenuItem.fromMap(doc.data(), docId: doc.id);
+      if (item.isValid && item.available) items.add(item);
+    }
+    return items;
+  }
+
+  List<MenuItem> _allItems(QuerySnapshot<Map<String, dynamic>> snapshot) {
     final items = <MenuItem>[];
     for (final doc in snapshot.docs) {
       final item = MenuItem.fromMap(doc.data(), docId: doc.id);
@@ -65,31 +148,9 @@ class MenuRepository {
     return items;
   }
 
-  /// Streams the available menu ordered by name, re-emitting whenever the
-  /// `menu_items` collection changes. Used by the student-facing screens so
-  /// admin edits show up without a manual refresh.
-  Stream<List<MenuItem>> watchMenu() {
-    return _menu.orderBy('name').snapshots().map((snapshot) {
-      final items = <MenuItem>[];
-      for (final doc in snapshot.docs) {
-        final item = MenuItem.fromMap(doc.data(), docId: doc.id);
-        if (item.isValid && item.available) items.add(item);
-      }
-      return items;
-    });
-  }
-
-  /// Streams every menu item ordered by name, including unavailable ones.
-  /// Used by the admin panel so its list stays in sync in real time.
-  Stream<List<MenuItem>> watchAllMenu() {
-    return _menu.orderBy('name').snapshots().map((snapshot) {
-      final items = <MenuItem>[];
-      for (final doc in snapshot.docs) {
-        final item = MenuItem.fromMap(doc.data(), docId: doc.id);
-        if (item.isValid) items.add(item);
-      }
-      return items;
-    });
+  Future<List<MenuItem>> _readAvailableCachedMenu() async {
+    final cached = await _localDatabase?.readMenu() ?? const <MenuItem>[];
+    return cached.where((item) => item.available).toList();
   }
 
   /// Creates a new menu item and returns it with its Firestore document id.

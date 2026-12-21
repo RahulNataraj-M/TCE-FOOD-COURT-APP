@@ -117,14 +117,21 @@ class _HomeHeader extends StatelessWidget {
 class _Greeting extends StatelessWidget {
   const _Greeting();
 
+  String _greetingText() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning 👋';
+    if (hour < 17) return 'Good afternoon 👋';
+    return 'Good evening 👋';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Good evening 👋',
-          style: TextStyle(
+        Text(
+          _greetingText(),
+          style: const TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w600,
             color: AppColors.secondary,
@@ -286,7 +293,9 @@ class _MostOrderedCard extends StatelessWidget {
       child: GestureDetector(
         onTap: () {
           Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const MenuScreen()),
+            MaterialPageRoute(
+              builder: (_) => MenuScreen(initialQuery: item.name),
+            ),
           );
         },
         child: Container(

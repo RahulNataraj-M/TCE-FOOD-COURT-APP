@@ -14,6 +14,7 @@ import 'package:tce_foodcourt_app/models/menu_item.dart';
 import 'package:tce_foodcourt_app/models/order.dart';
 import 'package:tce_foodcourt_app/repositories/menu_repository.dart';
 import 'package:tce_foodcourt_app/repositories/order_repository.dart';
+import 'package:tce_foodcourt_app/repositories/support_repository.dart';
 import 'package:tce_foodcourt_app/repositories/user_repository.dart';
 import 'package:tce_foodcourt_app/screens/cancel_order_screen.dart';
 import 'package:tce_foodcourt_app/screens/profile_screen.dart';
@@ -109,6 +110,7 @@ class MockAuthService extends AuthService {
     menuRepository: menuRepository,
     orderRepository: orderRepository,
     userRepository: UserRepository(firestore: db),
+    supportRepository: SupportRepository(firestore: db, authService: auth),
     menuController: MenuController(repository: menuRepository, authService: auth),
     ordersController: OrdersController(
       repository: orderRepository,
@@ -558,5 +560,88 @@ void main() {
 
     expect(find.text('Vada'), findsWidgets);
     expect(find.text('Sold Out Dosa'), findsNothing);
+  });
+
+  testWidgets('Replacing an active order cancels the old one and places the replacement', (
+    tester,
+  ) async {
+    final firestore = FakeFirebaseFirestore();
+    final test = buildTestServices(firestore: firestore);
+    await tester.pumpWidget(TceFoodCourtApp(services: test.services));
+    await tester.ensureVisible(find.text('Continue with Google'));
+    await tester.tap(find.text('Continue with Google'));
+    await tester.pumpAndSettle();
+
+    // Place an initial order.
+    await tester.ensureVisible(find.text('Order'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Order'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View Cart'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Proceed to Payment'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pay ₹150'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View Order'));
+    await tester.pumpAndSettle();
+
+    // Replace the active order.
+    await tester.tap(find.widgetWithText(FilledButton, 'Replace Order'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Replace Order'), findsWidgets);
+    await tester.tap(find.widgetWithText(FilledButton, 'Replace').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Replace Order'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Payment Successful'), findsOneWidget);
+    final orders = await firestore.collection('orders').get();
+    expect(orders.docs, hasLength(2));
+    expect(
+      orders.docs.where((d) => d.data()['status'] == 'cancelled'),
+      hasLength(1),
+    );
+    expect(
+      orders.docs.where((d) => d.data()['status'] == 'placed'),
+      hasLength(1),
+    );
+  });
+
+  testWidgets('Contact screen submits feedback and problem reports to Firestore', (
+    tester,
+  ) async {
+    final firestore = FakeFirebaseFirestore();
+    final test = buildTestServices(firestore: firestore);
+    await tester.pumpWidget(TceFoodCourtApp(services: test.services));
+    await tester.ensureVisible(find.text('Continue with Google'));
+    await tester.tap(find.text('Continue with Google'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Contact Us'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Contact Us'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'Great biriyani and fast service!',
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Submit Feedback'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Submit Feedback'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Thank you!'), findsOneWidget);
+    final feedbackDocs = await firestore.collection('feedback').get();
+    expect(feedbackDocs.docs, hasLength(1));
+    expect(
+      feedbackDocs.docs.single.data()['message'],
+      'Great biriyani and fast service!',
+    );
   });
 }

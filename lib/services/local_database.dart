@@ -29,7 +29,7 @@ class LocalDatabase {
   bool _unavailable = false;
 
   static const String _databaseName = 'tce_foodcourt.db';
-  static const int _schemaVersion = 2;
+  static const int _schemaVersion = 3;
 
   DatabaseFactory get _databaseFactory => _factory ?? databaseFactory;
 
@@ -66,6 +66,7 @@ class LocalDatabase {
     batch.execute('''
       CREATE TABLE menu_items (
         name TEXT PRIMARY KEY,
+        docId TEXT,
         description TEXT NOT NULL DEFAULT '',
         price INTEGER NOT NULL DEFAULT 0,
         imageAsset TEXT NOT NULL DEFAULT '',
@@ -79,9 +80,13 @@ class LocalDatabase {
       CREATE TABLE orders (
         docId TEXT PRIMARY KEY,
         userId TEXT NOT NULL,
+        userEmail TEXT,
         displayId TEXT NOT NULL,
         total INTEGER NOT NULL DEFAULT 0,
         status TEXT NOT NULL,
+        paymentMethod TEXT,
+        paymentStatus TEXT,
+        pickupCode TEXT,
         placedAt INTEGER NOT NULL,
         items TEXT NOT NULL
       )
@@ -93,12 +98,13 @@ class LocalDatabase {
   }
 
   Future<void> _upgradeSchema(Database db, int oldVersion, int newVersion) async {
-    // The cache can always be rebuilt from Firestore, so a schema change simply
-    // clears the old data instead of migrating it.
+    // The cache can always be rebuilt from Firestore, so recreate tables cleanly
+    // across schema versions.
     await db.transaction((txn) async {
-      await txn.delete('menu_items');
-      await txn.delete('orders');
+      await txn.execute('DROP TABLE IF EXISTS menu_items');
+      await txn.execute('DROP TABLE IF EXISTS orders');
     });
+    await _createSchema(db, newVersion);
   }
 
   /// Replaces the cached menu with [items].
@@ -131,7 +137,10 @@ class LocalDatabase {
 
     try {
       final rows = await db.query('menu_items', orderBy: 'name');
-      return [for (final row in rows) MenuItem.fromMap(row)];
+      return [
+        for (final row in rows)
+          MenuItem.fromMap(row, docId: row['docId']?.toString()),
+      ];
     } on Object catch (error) {
       debugPrint('Failed to read the cached menu: $error');
       return const [];
@@ -221,9 +230,11 @@ class LocalDatabase {
     _db = null;
     await db?.close();
   }
+
   Map<String, Object?> _menuRow(MenuItem item) {
     return {
       'name': item.name,
+      'docId': item.docId,
       'description': item.description,
       'price': item.price,
       'imageAsset': item.imageAsset,
@@ -238,9 +249,13 @@ class LocalDatabase {
     return {
       'docId': order.docId,
       'userId': userId,
+      'userEmail': order.userEmail,
       'displayId': order.id,
       'total': order.total,
       'status': order.status.name,
+      'paymentMethod': order.paymentMethod,
+      'paymentStatus': order.paymentStatus,
+      'pickupCode': order.pickupCode,
       'placedAt': order.placedAt.toUtc().millisecondsSinceEpoch,
       'items': jsonEncode([
         for (final item in order.items)
@@ -276,6 +291,11 @@ class LocalDatabase {
     return Order(
       id: row['displayId']?.toString() ?? docId ?? '',
       docId: docId,
+      userId: row['userId']?.toString(),
+      userEmail: row['userEmail']?.toString(),
+      paymentMethod: row['paymentMethod']?.toString(),
+      paymentStatus: row['paymentStatus']?.toString(),
+      pickupCode: row['pickupCode']?.toString(),
       items: items,
       total: _asInt(row['total']),
       placedAt: DateTime.fromMillisecondsSinceEpoch(

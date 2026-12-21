@@ -30,6 +30,17 @@ class Order {
   /// The email of the student who placed the order.
   final String? userEmail;
 
+  /// Selected payment method wire name (e.g. `upi`, `card`, `netBanking`).
+  final String? paymentMethod;
+
+  /// Payment state (e.g. `pending_gateway`, `paid_campus_counter`).
+  final String? paymentStatus;
+
+  /// 4-digit pickup verification PIN shown to the student and staff.
+  final String? pickupCode;
+
+  static int _idCounter = 0;
+
   const Order({
     required this.id,
     required this.items,
@@ -39,6 +50,9 @@ class Order {
     this.docId,
     this.userId,
     this.userEmail,
+    this.paymentMethod,
+    this.paymentStatus,
+    this.pickupCode,
   });
 
   int get itemSummary => items.fold(0, (sum, i) => sum + i.quantity);
@@ -54,6 +68,9 @@ class Order {
     String? docId,
     String? userId,
     String? userEmail,
+    String? paymentMethod,
+    String? paymentStatus,
+    String? pickupCode,
   }) {
     return Order(
       id: id,
@@ -64,6 +81,9 @@ class Order {
       docId: docId ?? this.docId,
       userId: userId ?? this.userId,
       userEmail: userEmail ?? this.userEmail,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
+      paymentStatus: paymentStatus ?? this.paymentStatus,
+      pickupCode: pickupCode ?? this.pickupCode,
     );
   }
 
@@ -77,6 +97,9 @@ class Order {
       'placedAt': placedAt.toUtc(),
       if (userId != null) 'userId': userId,
       if (userEmail != null) 'userEmail': userEmail,
+      if (paymentMethod != null) 'paymentMethod': paymentMethod,
+      if (paymentStatus != null) 'paymentStatus': paymentStatus,
+      if (pickupCode != null) 'pickupCode': pickupCode,
       'items': [
         for (final item in items)
           {
@@ -88,11 +111,20 @@ class Order {
     };
   }
 
-  /// Generates the customer-facing order number, e.g. `#TCE1042`.
+  /// Generates a collision-resistant customer-facing order number, e.g. `#TCE482107`.
   static String generateDisplayId() {
-    final suffix =
-        1000 + (DateTime.now().millisecondsSinceEpoch % 9000);
-    return '#TCE$suffix';
+    _idCounter = (_idCounter + 1) % 100;
+    final millisPart = (DateTime.now().millisecondsSinceEpoch % 10000)
+        .toString()
+        .padLeft(4, '0');
+    final seqPart = _idCounter.toString().padLeft(2, '0');
+    return '#TCE$millisPart$seqPart';
+  }
+
+  /// Generates a 4-digit pickup verification code for counter handoff.
+  static String generatePickupCode() {
+    final code = 1000 + (DateTime.now().microsecondsSinceEpoch % 9000);
+    return code.toString();
   }
 
   /// Reads [OrderStatus.name] back, defaulting to [OrderStatus.placed] for
@@ -113,6 +145,7 @@ class SampleOrders {
     total: 120,
     placedAt: DateTime.now().subtract(const Duration(minutes: 12)),
     status: OrderStatus.placed,
+    pickupCode: '1024',
     items: const [
       OrderItem(name: 'Chicken Biriyani', quantity: 1, unitPrice: 100),
       OrderItem(name: 'Lime Juice', quantity: 1, unitPrice: 20),

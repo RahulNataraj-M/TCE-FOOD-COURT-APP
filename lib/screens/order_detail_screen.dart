@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../controllers/cart_controller.dart';
 import '../models/order.dart';
+import '../services/app_scope.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import 'cart_screen.dart';
@@ -13,16 +14,22 @@ class OrderDetailScreen extends StatelessWidget {
   const OrderDetailScreen({super.key, required this.order});
 
   void _orderAgain(BuildContext context) {
-    CartController.instance.addOrder(order);
+    final menu = AppScope.of(context).menuController.items;
+    final skipped = CartController.instance.addOrder(order, currentMenu: menu);
+    final msg = skipped.isEmpty
+        ? 'Items added to your cart'
+        : 'Added available items. Unavailable: ${skipped.join(', ')}';
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Items added to your cart'),
+      SnackBar(
+        content: Text(msg),
         behavior: SnackBarBehavior.floating,
       ),
     );
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const CartScreen()),
-    );
+    if (CartController.instance.itemCount > 0) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const CartScreen()),
+      );
+    }
   }
 
   @override
@@ -136,6 +143,17 @@ class _SummaryCard extends StatelessWidget {
             'Placed on ${_formatDate(order.placedAt)}',
             style: const TextStyle(fontSize: 13, color: AppColors.secondary),
           ),
+          if (order.pickupCode != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Pickup PIN: ${order.pickupCode}',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primary,
+              ),
+            ),
+          ],
         ],
       ),
     );

@@ -9,85 +9,91 @@ import '../services/auth_service.dart';
 
 /// Holds the signed-in user's orders.
 ///
-/// Falls back to [SampleOrders] while the user has no stored orders so the
-/// orders screen keeps its current content. Every Firebase failure is caught and
-/// recorded in [lastError] rather than thrown, except [placeOrder], which lets
-/// the caller react to a failed checkout.
+/// Subscribes to [OrderRepository.watchOrders] so kitchen updates reach the
+/// student in real time. Every Firebase failure is caught and recorded in
+/// [lastError] rather than thrown, except [placeOrder], [cancelOrder], and
+/// [replaceOrder], which let the caller react to a failed write.
 class OrdersController extends ChangeNotifier {
-  OrdersController({
-    required this._repository,
-    required this._authService,
-  }) {
-    _authSubscription = _authService.authStateChanges.listen((_) {
-      unawaited(load());
-    });
+  OrdersController({required this._repository, required this._authService}) {
+    _authSubscription = _authService.authStateChanges.listen((_) => _sync());
   }
 
   final OrderRepository _repository;
   final AuthService _authService;
+
   /// Assigned in the constructor body, which `final` fields do not allow.
   late final StreamSubscription<User?> _authSubscription;
+  StreamSubscription<List<Order>>? _ordersSubscription;
   List<Order> _orders = const [];
   bool _isLoading = false;
-  bool _isUsingSamples = true;
   Object? _lastError;
 
-  /// Orders cancelled on this device that were never persisted (the bundled
-  /// sample order). Lets a cancellation stick even without a Firestore record.
+  /// Orders cancelled on this device during the current session.
   final Set<String> _cancelledIds = <String>{};
 
   List<Order> get orders => List.unmodifiable(_orders);
 
   bool get isLoading => _isLoading;
 
-  /// True while the bundled sample orders are being shown.
-  bool get isUsingSamples => _isUsingSamples;
+  /// Kept for compatibility; sample orders are no longer injected for real
+  /// accounts.
+  bool get isUsingSamples => false;
 
   Object? get lastError => _lastError;
 
-  /// The order the kitchen is currently working on, if any.
+  /// All orders currently being worked on by the kitchen, newest first.
+  List<Order> get activeOrders => _orders
+      .where((order) => order.isActive && !_cancelledIds.contains(order.id))
+      .toList();
+
+  /// The most recent active order, if any.
   Order? get activeOrder {
-    for (final order in _orders) {
-      if (order.isActive && !_cancelledIds.contains(order.id)) return order;
-    }
-    if (!_isUsingSamples) return null;
-    final sample = SampleOrders.activeOrder;
-    if (_cancelledIds.contains(sample.id)) return null;
-    return sample;
+    final active = activeOrders;
+    return active.isEmpty ? null : active.first;
   }
 
   /// Completed and cancelled orders, newest first.
-  List<Order> get history {
-    final closed = _orders.where((order) => !order.isActive).toList();
-    if (closed.isEmpty && _isUsingSamples) {
-      return [
-        if (_cancelledIds.contains(SampleOrders.activeOrder.id))
-          SampleOrders.activeOrder.copyWith(status: OrderStatus.cancelled),
-        ...SampleOrders.history,
-      ];
+  List<Order> get history => _orders
+      .where((order) => !order.isActive || _cancelledIds.contains(order.id))
+      .toList();
+
+  /// Item order frequencies computed from this student's non-cancelled orders.
+  Map<String, int> get personalItemCounts {
+    final counts = <String, int>{};
+    for (final order in _orders) {
+      if (order.status == OrderStatus.cancelled ||
+          _cancelledIds.contains(order.id)) {
+        continue;
+      }
+      for (final item in order.items) {
+        counts[item.name] = (counts[item.name] ?? 0) + item.quantity;
+      }
     }
-    return closed;
+    return counts;
   }
 
-  /// Saves [order] to Firestore and refreshes the list.
+  /// Saves [order] to Firestore and updates the local list immediately.
   ///
   /// Rethrows whatever the repository throws so the checkout flow can tell the
   /// user that the order was not saved.
   Future<Order> placeOrder(Order order) async {
     final saved = await _repository.createOrder(order);
-    await load();
+    _orders = [
+      saved,
+      ..._orders.where((existing) => existing.docId != saved.docId),
+    ];
+    _lastError = null;
+    notifyListeners();
+    if (_ordersSubscription == null) {
+      await load();
+    }
     return saved;
   }
 
   /// Cancels an order.
   ///
-  /// Persisted orders are marked [OrderStatus.cancelled] in Firestore and the
-  /// cached list is refreshed. Orders without a document id (the bundled
-  /// sample order shown while the account has no stored orders) are cancelled
-  /// in memory so they disappear from the active order immediately.
-  ///
-  /// Rethrows any persistence failure so the caller can tell the user, undoing
-  /// the in-memory cancellation so the order stays visible.
+  /// Persisted orders are marked [OrderStatus.cancelled] in Firestore and
+  /// updated locally immediately.
   Future<void> cancelOrder(Order order) async {
     _cancelledIds.add(order.id);
     if (order.docId == null) {
@@ -96,18 +102,78 @@ class OrdersController extends ChangeNotifier {
     }
     try {
       await _repository.updateStatus(order, OrderStatus.cancelled);
+      _orders = [
+        for (final existing in _orders)
+          if (existing.docId == order.docId)
+            existing.copyWith(status: OrderStatus.cancelled)
+          else
+            existing,
+      ];
+      notifyListeners();
     } on Object {
       _cancelledIds.remove(order.id);
       rethrow;
     }
-    await load();
+    if (_ordersSubscription == null) {
+      await load();
+    }
+  }
+
+  /// Replaces a `placed` [oldOrder] by cancelling it and placing [replacement].
+  ///
+  /// Throws [StateError] if [oldOrder] is already being prepared or completed.
+  Future<Order> replaceOrder(Order oldOrder, Order replacement) async {
+    if (oldOrder.status != OrderStatus.placed) {
+      throw StateError(
+        'Only orders in Placed status can be replaced.',
+      );
+    }
+    await cancelOrder(oldOrder);
+    return placeOrder(replacement);
+  }
+
+  /// (Re)subscribes to the signed-in user's live order list.
+  ///
+  /// The stream emits cached orders first, then every server change, so
+  /// staff status updates reach the student without a manual refresh.
+  void _sync() {
+    _ordersSubscription?.cancel();
+    _ordersSubscription = null;
+
+    if (_authService.currentUser == null) {
+      _orders = const [];
+      _lastError = null;
+      _isLoading = false;
+      _cancelledIds.clear();
+      notifyListeners();
+      return;
+    }
+
+    _isLoading = true;
+    notifyListeners();
+
+    _ordersSubscription = _repository.watchOrders().listen(
+      (orders) {
+        _orders = orders;
+        _lastError = null;
+        _isLoading = false;
+        notifyListeners();
+      },
+      onError: (Object error) {
+        _lastError = error;
+        _isLoading = false;
+        notifyListeners();
+      },
+    );
   }
 
   /// Reloads the user's orders from Firestore.
+  ///
+  /// Used by manual refresh and the app's startup path. The live subscription
+  /// keeps the list current after this one-shot refresh.
   Future<void> load() async {
     if (_authService.currentUser == null) {
       _orders = const [];
-      _isUsingSamples = true;
       _lastError = null;
       notifyListeners();
       return;
@@ -120,12 +186,9 @@ class OrdersController extends ChangeNotifier {
     try {
       final remote = await _repository.fetchOrders();
       _orders = remote;
-      _isUsingSamples = remote.isEmpty;
       _lastError = null;
     } on Object catch (error) {
       _lastError = error;
-      _orders = const [];
-      _isUsingSamples = true;
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -135,6 +198,7 @@ class OrdersController extends ChangeNotifier {
   @override
   void dispose() {
     _authSubscription.cancel();
+    _ordersSubscription?.cancel();
     super.dispose();
   }
 }

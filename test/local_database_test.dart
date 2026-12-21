@@ -19,6 +19,7 @@ void main() {
 
     await db.cacheMenu(const [
       MenuItem(
+        docId: 'vada-1',
         name: 'Vada',
         description: 'Crispy lentil fritter',
         price: 25,
@@ -31,12 +32,13 @@ void main() {
 
     final menu = await db.readMenu();
     expect(menu, hasLength(1));
+    expect(menu.single.docId, 'vada-1');
     expect(menu.single.name, 'Vada');
     expect(menu.single.price, 25);
     expect(menu.single.timesOrdered, 12);
   });
 
-  test('order cache persists items and status updates', () async {
+  test('order cache persists items, metadata, and status updates', () async {
     final db = openDatabase();
     addTearDown(db.close);
 
@@ -45,6 +47,10 @@ void main() {
       docId: 'order-1',
       total: 150,
       placedAt: DateTime.parse('2026-01-02T03:04:05Z'),
+      userEmail: 'student@student.tce.edu',
+      paymentMethod: 'upi',
+      paymentStatus: 'pending_gateway',
+      pickupCode: '4321',
       items: const [
         OrderItem(name: 'Chicken Biriyani', quantity: 1, unitPrice: 150),
       ],
@@ -55,6 +61,9 @@ void main() {
     expect(stored, hasLength(1));
     expect(stored.single.id, '#TCE1042');
     expect(stored.single.total, 150);
+    expect(stored.single.userEmail, 'student@student.tce.edu');
+    expect(stored.single.paymentMethod, 'upi');
+    expect(stored.single.pickupCode, '4321');
     expect(stored.single.items.single.name, 'Chicken Biriyani');
     expect(stored.single.status, OrderStatus.placed);
 

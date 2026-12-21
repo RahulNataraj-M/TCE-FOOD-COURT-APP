@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/menu_item.dart';
 import '../../services/app_scope.dart';
+import '../../services/firebase_errors.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import 'admin_menu_edit_screen.dart';
@@ -68,7 +69,9 @@ class _AdminMenuScreenState extends State<AdminMenuScreen> {
     } on Object catch (error) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text('Failed to update availability: $error'),
+          content: Text(
+            'Failed to update availability: ${FirebaseErrors.describe(error)}',
+          ),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -107,7 +110,7 @@ class _AdminMenuScreenState extends State<AdminMenuScreen> {
     } on Object catch (error) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text('Failed to delete: $error'),
+          content: Text('Failed to delete: ${FirebaseErrors.describe(error)}'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -171,7 +174,7 @@ class _AdminMenuScreenState extends State<AdminMenuScreen> {
                             const Icon(Icons.error_outline,
                                 size: 48, color: AppColors.error),
                             const SizedBox(height: AppSpacing.sm),
-                            Text('$_error'),
+                            Text(FirebaseErrors.describe(_error!)),
                             const SizedBox(height: AppSpacing.md),
                             FilledButton(
                               onPressed: _subscribe,

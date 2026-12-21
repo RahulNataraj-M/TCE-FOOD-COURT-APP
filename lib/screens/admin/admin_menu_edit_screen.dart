@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../models/menu_item.dart';
 import '../../services/app_scope.dart';
+import '../../services/firebase_errors.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/common.dart';
 
 /// Form for adding or editing a menu item.
 ///
@@ -17,6 +19,18 @@ class AdminMenuEditScreen extends StatefulWidget {
 }
 
 class _AdminMenuEditScreenState extends State<AdminMenuEditScreen> {
+  static const List<({String label, String asset})> _presetImages = [
+    (label: 'Chicken Biriyani', asset: 'assets/images/biriyani_home.jpg'),
+    (label: 'Chicken Rice', asset: 'assets/images/chicken_fried_rice.jpg'),
+    (label: 'Veg Rice', asset: 'assets/images/veg_rice_bowl.jpg'),
+    (label: 'Chicken Noodles', asset: 'assets/images/chicken_noodles.jpg'),
+    (label: 'Veg Noodles', asset: 'assets/images/veg_noodles.jpg'),
+    (label: 'Parotta', asset: 'assets/images/parotta.jpg'),
+    (label: 'Lime Juice', asset: 'assets/images/lime_juice_glassy.jpg'),
+    (label: 'ABC Juice', asset: 'assets/images/abc-juice.jpg'),
+    (label: 'Dosa', asset: 'assets/images.jpeg'),
+  ];
+
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _name;
   late final TextEditingController _description;
@@ -36,7 +50,9 @@ class _AdminMenuEditScreenState extends State<AdminMenuEditScreen> {
     _description = TextEditingController(text: item?.description ?? '');
     _price = TextEditingController(text: item?.price.toString() ?? '');
     _imageAsset = TextEditingController(text: item?.imageAsset ?? '');
-    _category = item?.category ?? MenuCatalog.categories[1];
+    final rawCategory = item?.category.trim() ?? '';
+    _category =
+        rawCategory.isEmpty ? MenuCatalog.categories[1] : rawCategory;
     _available = item?.available ?? true;
   }
 
@@ -47,6 +63,17 @@ class _AdminMenuEditScreenState extends State<AdminMenuEditScreen> {
     _price.dispose();
     _imageAsset.dispose();
     super.dispose();
+  }
+
+  List<String> get _categoryOptions {
+    final options = [
+      for (final cat in MenuCatalog.categories)
+        if (cat != 'All') cat,
+    ];
+    if (!options.contains(_category)) {
+      options.add(_category);
+    }
+    return options;
   }
 
   Future<void> _save() async {
@@ -86,7 +113,7 @@ class _AdminMenuEditScreenState extends State<AdminMenuEditScreen> {
     } on Object catch (error) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text('Failed to save: $error'),
+          content: Text('Failed to save: ${FirebaseErrors.describe(error)}'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -108,9 +135,22 @@ class _AdminMenuEditScreenState extends State<AdminMenuEditScreen> {
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.marginMobile),
           children: [
+            Center(
+              child: FoodImage(
+                asset: _imageAsset.text.trim(),
+                fallbackLabel: _name.text.trim().isEmpty
+                    ? 'Dish'
+                    : _name.text.trim(),
+                width: 112,
+                height: 112,
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
             TextFormField(
               controller: _name,
               textCapitalization: TextCapitalization.words,
+              onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(labelText: 'Name'),
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'Enter a name.' : null,
@@ -140,23 +180,46 @@ class _AdminMenuEditScreenState extends State<AdminMenuEditScreen> {
               },
             ),
             const SizedBox(height: AppSpacing.sm),
-            TextFormField(
-              controller: _imageAsset,
-              decoration: const InputDecoration(
-                labelText: 'Image asset path',
-                hintText: 'assets/images/item.jpg',
-              ),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Enter an image path.' : null,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _imageAsset,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Image asset path',
+                      hintText: 'assets/images/item.jpg',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Enter an image path.'
+                        : null,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                PopupMenuButton<String>(
+                  tooltip: 'Choose bundled image',
+                  icon: const Icon(Icons.photo_library_outlined),
+                  onSelected: (asset) {
+                    setState(() => _imageAsset.text = asset);
+                  },
+                  itemBuilder: (context) => [
+                    for (final preset in _presetImages)
+                      PopupMenuItem(
+                        value: preset.asset,
+                        child: Text(preset.label),
+                      ),
+                  ],
+                ),
+              ],
             ),
             const SizedBox(height: AppSpacing.sm),
             DropdownButtonFormField<String>(
               initialValue: _category,
               decoration: const InputDecoration(labelText: 'Category'),
               items: [
-                for (final cat in MenuCatalog.categories)
-                  if (cat != 'All')
-                    DropdownMenuItem(value: cat, child: Text(cat)),
+                for (final cat in _categoryOptions)
+                  DropdownMenuItem(value: cat, child: Text(cat)),
               ],
               onChanged: (v) => setState(() => _category = v ?? _category),
             ),

@@ -16,9 +16,16 @@ class CartController extends ChangeNotifier {
 
   int get total => subtotal;
 
+  bool _sameItem(MenuItem a, MenuItem b) {
+    if (a.docId != null && b.docId != null) {
+      return a.docId == b.docId;
+    }
+    return a.name == b.name;
+  }
+
   void add(MenuItem item, {int quantity = 1}) {
-    final existing =
-        _items.where((c) => c.item.name == item.name).firstOrNull;
+    if (!item.available || quantity <= 0) return;
+    final existing = _items.where((c) => _sameItem(c.item, item)).firstOrNull;
     if (existing != null) {
       existing.quantity += quantity;
     } else {
@@ -30,8 +37,7 @@ class CartController extends ChangeNotifier {
   void increment(MenuItem item) => add(item);
 
   void decrement(MenuItem item) {
-    final existing =
-        _items.where((c) => c.item.name == item.name).firstOrNull;
+    final existing = _items.where((c) => _sameItem(c.item, item)).firstOrNull;
     if (existing == null) return;
     existing.quantity -= 1;
     if (existing.quantity <= 0) {
@@ -41,7 +47,7 @@ class CartController extends ChangeNotifier {
   }
 
   void removeItem(MenuItem item) {
-    _items.removeWhere((c) => c.item.name == item.name);
+    _items.removeWhere((c) => _sameItem(c.item, item));
     notifyListeners();
   }
 
@@ -51,23 +57,42 @@ class CartController extends ChangeNotifier {
   }
 
   /// Replaces the cart with the items from a past [order] ("Order Again").
-  void addOrder(Order order) {
+  ///
+  /// When [currentMenu] is provided, each item is matched against the live
+  /// menu to use up-to-date prices and skip items that are no longer available.
+  /// Returns the names of any skipped items.
+  List<String> addOrder(Order order, {List<MenuItem>? currentMenu}) {
     _items.clear();
-    for (final item in order.items) {
-      _items.add(
-        CartItem(
-          item: MenuItem(
-            name: item.name,
-            description: '',
-            price: item.unitPrice,
-            imageAsset: '',
-            category: '',
+    final skipped = <String>[];
+
+    for (final orderItem in order.items) {
+      if (currentMenu != null && currentMenu.isNotEmpty) {
+        final live = currentMenu
+            .where((m) => m.name.toLowerCase() == orderItem.name.toLowerCase())
+            .firstOrNull;
+        if (live == null || !live.available) {
+          skipped.add(orderItem.name);
+          continue;
+        }
+        _items.add(CartItem(item: live, quantity: orderItem.quantity));
+      } else {
+        _items.add(
+          CartItem(
+            item: MenuItem(
+              name: orderItem.name,
+              description: '',
+              price: orderItem.unitPrice,
+              imageAsset: '',
+              category: '',
+            ),
+            quantity: orderItem.quantity,
           ),
-          quantity: item.quantity,
-        ),
-      );
+        );
+      }
     }
+
     notifyListeners();
+    return skipped;
   }
 }
 

@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../config/app_config.dart';
+import '../services/app_scope.dart';
+import '../services/firebase_errors.dart';
 import '../theme/app_theme.dart';
 
 class ContactScreen extends StatefulWidget {
@@ -12,6 +17,7 @@ class _ContactScreenState extends State<ContactScreen> {
   final _feedbackController = TextEditingController();
   int _rating = 0;
   bool _submitted = false;
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -19,8 +25,96 @@ class _ContactScreenState extends State<ContactScreen> {
     super.dispose();
   }
 
-  void _submit() {
-    setState(() => _submitted = true);
+  Future<void> _submit() async {
+    if (_isSubmitting || _submitted) return;
+    setState(() => _isSubmitting = true);
+
+    final messenger = ScaffoldMessenger.of(context);
+    final supportRepo = AppScope.of(context).supportRepository;
+
+    try {
+      await supportRepo.submitFeedback(
+        rating: _rating,
+        message: _feedbackController.text,
+      );
+      if (!mounted) return;
+      setState(() {
+        _submitted = true;
+        _isSubmitting = false;
+      });
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Feedback submitted. Thank you!'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(FirebaseErrors.describe(error)),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _reportProblem(String category) async {
+    final detailsController = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Report: $category'),
+        content: TextField(
+          controller: detailsController,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            hintText: 'Describe the issue (optional)...',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Submit Report'),
+          ),
+        ],
+      ),
+    );
+    final details = detailsController.text;
+    detailsController.dispose();
+    if (confirmed != true || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    final services = AppScope.of(context);
+    final activeOrder = services.ordersController.activeOrder;
+
+    try {
+      await services.supportRepository.submitIssue(
+        category: category,
+        description: details,
+        orderDisplayId: activeOrder?.id,
+      );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Issue "$category" submitted to Food Court support.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(FirebaseErrors.describe(error)),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   @override
@@ -74,24 +168,26 @@ class _ContactScreenState extends State<ContactScreen> {
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 const _ContactNumber(
-                  title: 'Food Court',
-                  number: '+1 (555) 123-4567',
+                  title: 'Food Court Counter',
+                  number: AppConfig.foodCourtPhone,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 const _ContactNumber(
                   title: 'Food Court Administration',
-                  number: '+1 (555) 987-6543',
+                  number: AppConfig.foodCourtAdminPhone,
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 _FeedbackCard(
                   rating: _rating,
                   controller: _feedbackController,
                   submitted: _submitted,
+                  isSubmitting: _isSubmitting,
                   onRating: (r) => setState(() => _rating = r),
+                  onChanged: () => setState(() {}),
                   onSubmit: _submit,
                 ),
                 const SizedBox(height: AppSpacing.lg),
-                const _ProblemCategories(),
+                _ProblemCategories(onSelect: _reportProblem),
               ],
             ),
           ),
@@ -109,47 +205,59 @@ class _ContactNumber extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.borderSubtle),
-        boxShadow: const [
-          BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2)),
-        ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    letterSpacing: 0.6,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.onSurface,
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () {
+        Clipboard.setData(ClipboardData(text: number));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Copied $number to clipboard'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.borderSubtle),
+          boxShadow: const [
+            BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2)),
+          ],
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      letterSpacing: 0.6,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.onSurface,
+                    ),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.base),
-                Text(
-                  number,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    color: AppColors.primaryContainer,
+                  const SizedBox(height: AppSpacing.base),
+                  Text(
+                    number,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      color: AppColors.primaryContainer,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const Icon(
-            Icons.call,
-            color: AppColors.primaryContainer,
-          ),
-        ],
+            const Icon(
+              Icons.call,
+              color: AppColors.primaryContainer,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -159,14 +267,18 @@ class _FeedbackCard extends StatelessWidget {
   final int rating;
   final TextEditingController controller;
   final bool submitted;
+  final bool isSubmitting;
   final ValueChanged<int> onRating;
+  final VoidCallback onChanged;
   final VoidCallback onSubmit;
 
   const _FeedbackCard({
     required this.rating,
     required this.controller,
     required this.submitted,
+    required this.isSubmitting,
     required this.onRating,
+    required this.onChanged,
     required this.onSubmit,
   });
 
@@ -195,7 +307,7 @@ class _FeedbackCard extends StatelessWidget {
             children: List.generate(
               5,
               (i) => GestureDetector(
-                onTap: () => onRating(i + 1),
+                onTap: submitted ? null : () => onRating(i + 1),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.xs,
@@ -226,6 +338,8 @@ class _FeedbackCard extends StatelessWidget {
           TextField(
             controller: controller,
             maxLines: 4,
+            enabled: !submitted && !isSubmitting,
+            onChanged: (_) => onChanged(),
             decoration: InputDecoration(
               hintText: 'Tell us about your experience...',
               hintStyle: const TextStyle(
@@ -260,8 +374,11 @@ class _FeedbackCard extends StatelessWidget {
             width: double.infinity,
             height: 48,
             child: FilledButton(
-              onPressed:
-                  submitted || controller.text.trim().isEmpty ? null : onSubmit,
+              onPressed: submitted ||
+                      isSubmitting ||
+                      controller.text.trim().isEmpty
+                  ? null
+                  : onSubmit,
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.primaryContainer,
                 foregroundColor: AppColors.onPrimary,
@@ -271,14 +388,23 @@ class _FeedbackCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: Text(
-                submitted ? 'Thank you!' : 'Submit Feedback',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.6,
-                ),
-              ),
+              child: isSubmitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.onPrimary,
+                      ),
+                    )
+                  : Text(
+                      submitted ? 'Thank you!' : 'Submit Feedback',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
             ),
           ),
         ],
@@ -288,7 +414,9 @@ class _FeedbackCard extends StatelessWidget {
 }
 
 class _ProblemCategories extends StatelessWidget {
-  const _ProblemCategories();
+  final ValueChanged<String> onSelect;
+
+  const _ProblemCategories({required this.onSelect});
 
   @override
   Widget build(BuildContext context) {
@@ -312,14 +440,7 @@ class _ProblemCategories extends StatelessWidget {
               color: AppColors.surfaceContainerLowest,
               borderRadius: BorderRadius.circular(8),
               child: InkWell(
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Reporting: $label'),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                },
+                onTap: () => onSelect(label),
                 borderRadius: BorderRadius.circular(8),
                 child: Container(
                   padding: const EdgeInsets.all(AppSpacing.md),

@@ -18,10 +18,7 @@ import '../services/auth_service.dart';
 /// A failed or empty read keeps the bundled catalog, which means the UI can
 /// never end up blank.
 class MenuController extends ChangeNotifier {
-  MenuController({
-    required this._repository,
-    required this._authService,
-  }) {
+  MenuController({required this._repository, required this._authService}) {
     _authSubscription = _authService.authStateChanges.listen((_) => _sync());
   }
 
@@ -29,7 +26,8 @@ class MenuController extends ChangeNotifier {
   final AuthService _authService;
 
   late final StreamSubscription<User?> _authSubscription;
-  StreamSubscription<List<MenuItem>>? _menuSubscription;
+  StreamSubscription<({List<MenuItem> items, bool hasRemoteDocs})>?
+      _menuSubscription;
 
   List<MenuItem> _items = MenuCatalog.items;
   List<String> _categories = MenuCatalog.categories;
@@ -68,22 +66,23 @@ class MenuController extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
 
-    _menuSubscription = _repository.watchMenu().listen(
-      (items) {
-        if (items.isEmpty) {
+    _menuSubscription = _repository.watchMenuState().listen(
+      (state) {
+        _lastError = null;
+        if (!state.hasRemoteDocs) {
           _useLocalCatalog();
         } else {
-          _items = items;
-          _categories = _categoriesFor(items);
+          _items = state.items;
+          _categories = _categoriesFor(state.items);
           _isUsingLocalCatalog = false;
-          _lastError = null;
         }
         _isLoading = false;
         notifyListeners();
       },
       onError: (Object error) {
         _lastError = error;
-        _useLocalCatalog();
+        // Keep the menu that is already on screen (cached or bundled). The
+        // stream only fails when no cached menu could be produced.
         _isLoading = false;
         notifyListeners();
       },

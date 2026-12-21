@@ -8,6 +8,7 @@ class UserProfile {
     required this.firstName,
     required this.lastName,
     required this.role,
+    this.phoneNumber = '',
   });
 
   final String uid;
@@ -15,6 +16,7 @@ class UserProfile {
   final String firstName;
   final String lastName;
   final AppRole role;
+  final String phoneNumber;
 
   String get fullName => '$firstName $lastName'.trim();
 
@@ -24,6 +26,7 @@ class UserProfile {
       email: data['email']?.toString() ?? '',
       firstName: data['firstName']?.toString() ?? '',
       lastName: data['lastName']?.toString() ?? '',
+      phoneNumber: data['phoneNumber']?.toString() ?? '',
       role: AppRole.fromName(data['role']?.toString()),
     );
   }

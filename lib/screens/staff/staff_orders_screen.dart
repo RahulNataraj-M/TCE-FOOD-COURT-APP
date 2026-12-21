@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 
 import '../../models/order.dart';
 import '../../services/app_scope.dart';
+import '../../services/firebase_errors.dart';
 import '../../theme/app_theme.dart';
 
-/// Staff dashboard showing every active order across all students.
+/// Staff dashboard showing recent orders across all students.
 ///
-/// Orders are grouped by status and can be advanced with one tap:
-/// Placed → Preparing → Ready → Completed (or Cancelled at any point).
+/// Orders can be filtered by status or searched by order ID / email, and
+/// advanced with one tap: Placed → Preparing → Ready → Completed (or
+/// Cancelled after confirmation).
 class StaffOrdersScreen extends StatefulWidget {
   const StaffOrdersScreen({super.key});
 
@@ -22,6 +24,8 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
   bool _isLoading = true;
   Object? _error;
   bool _showHistory = false;
+  OrderStatus? _statusFilter;
+  String _search = '';
   bool _didSubscribe = false;
   StreamSubscription<List<Order>>? _subscription;
 
@@ -62,17 +66,55 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
   }
 
   Future<void> _updateStatus(Order order, OrderStatus status) async {
+    if (status == OrderStatus.cancelled) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Cancel Order'),
+          content: Text('Cancel ${order.id}? This cannot be undone.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Keep'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.error,
+                foregroundColor: AppColors.onError,
+              ),
+              child: const Text('Cancel Order'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
     final messenger = ScaffoldMessenger.of(context);
     try {
       await AppScope.of(context).orderRepository.updateStatus(order, status);
     } on Object catch (error) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text('Failed to update order: $error'),
+          content: Text(
+            'Failed to update order: ${FirebaseErrors.describe(error)}',
+          ),
           behavior: SnackBarBehavior.floating,
         ),
       );
     }
+  }
+
+  List<Order> get _filteredOrders {
+    final q = _search.trim().toLowerCase();
+    return _orders.where((o) {
+      if (_statusFilter != null && o.status != _statusFilter) return false;
+      if (q.isEmpty) return true;
+      return o.id.toLowerCase().contains(q) ||
+          (o.userEmail?.toLowerCase().contains(q) ?? false) ||
+          (o.pickupCode?.contains(q) ?? false);
+    }).toList();
   }
 
   @override
@@ -83,19 +125,25 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final filtered = _filteredOrders;
     return Scaffold(
       backgroundColor: AppColors.surfaceGray,
       body: Column(
         children: [
-          _StaffHeader(orderCount: _orders.where((o) => o.isActive).length),
+          _StaffHeader(
+            orderCount: _orders.where((o) => o.isActive).length,
+            selectedFilter: _statusFilter,
+            onFilterChanged: (status) => setState(() => _statusFilter = status),
+            onSearchChanged: (v) => setState(() => _search = v),
+          ),
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
                     ? _ErrorView(error: _error!, onRetry: _subscribe)
                     : _OrderQueue(
-                        orders: _orders,
-                        showHistory: _showHistory,
+                        orders: filtered,
+                        showHistory: _showHistory || _statusFilter != null,
                         onToggleHistory: () =>
                             setState(() => _showHistory = !_showHistory),
                         onUpdateStatus: _updateStatus,
@@ -109,8 +157,16 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
 
 class _StaffHeader extends StatelessWidget {
   final int orderCount;
+  final OrderStatus? selectedFilter;
+  final ValueChanged<OrderStatus?> onFilterChanged;
+  final ValueChanged<String> onSearchChanged;
 
-  const _StaffHeader({required this.orderCount});
+  const _StaffHeader({
+    required this.orderCount,
+    required this.selectedFilter,
+    required this.onFilterChanged,
+    required this.onSearchChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -118,41 +174,104 @@ class _StaffHeader extends StatelessWidget {
       color: AppColors.surface,
       padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top),
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.marginMobile),
-        child: Row(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.marginMobile,
+          AppSpacing.md,
+          AppSpacing.marginMobile,
+          AppSpacing.sm,
+        ),
+        child: Column(
           children: [
-            const Expanded(
-              child: Text(
-                'Incoming Orders',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
-                ),
-              ),
-            ),
-            if (orderCount > 0)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryContainer,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  '$orderCount active',
-                  style: const TextStyle(
-                    color: AppColors.onPrimary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Incoming Orders',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primary,
+                    ),
                   ),
                 ),
+                if (orderCount > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryContainer,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Text(
+                      '$orderCount active',
+                      style: const TextStyle(
+                        color: AppColors.onPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            TextField(
+              onChanged: onSearchChanged,
+              decoration: const InputDecoration(
+                hintText: 'Search by order #, PIN, or email...',
+                prefixIcon: Icon(Icons.search),
+                isDense: true,
               ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            SizedBox(
+              height: 36,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  _FilterChip(
+                    label: 'All Active',
+                    selected: selectedFilter == null,
+                    onTap: () => onFilterChanged(null),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  for (final status in OrderStatus.values) ...[
+                    _FilterChip(
+                      label: status.name[0].toUpperCase() +
+                          status.name.substring(1),
+                      selected: selectedFilter == status,
+                      onTap: () => onFilterChanged(status),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                  ],
+                ],
+              ),
+            ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _FilterChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ChoiceChip(
+      label: Text(label, style: const TextStyle(fontSize: 12)),
+      selected: selected,
+      onSelected: (_) => onTap(),
     );
   }
 }
@@ -174,61 +293,90 @@ class _OrderQueue extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = orders.where((o) => o.isActive).toList();
     final closed = orders.where((o) => !o.isActive).toList();
+    final visibleClosed =
+        showHistory ? closed.take(50).toList() : const <Order>[];
 
-    return ListView(
-      padding: const EdgeInsets.all(AppSpacing.marginMobile),
-      children: [
-        if (active.isEmpty)
-          const _EmptyState()
-        else ...[
-          for (final order in active)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: _StaffOrderCard(
-                order: order,
-                onUpdateStatus: onUpdateStatus,
-              ),
-            ),
-        ],
-        if (closed.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.lg),
-          InkWell(
-            onTap: onToggleHistory,
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Completed & Cancelled',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.onSurface,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    showHistory
-                        ? Icons.expand_less
-                        : Icons.expand_more,
-                    color: AppColors.secondary,
-                  ),
-                ],
-              ),
-            ),
+    return CustomScrollView(
+      slivers: [
+        if (active.isEmpty && closed.isEmpty)
+          const SliverPadding(
+            padding: EdgeInsets.all(AppSpacing.marginMobile),
+            sliver: SliverToBoxAdapter(child: _EmptyState()),
           ),
-          if (showHistory)
-            for (final order in closed.take(20))
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+        if (active.isNotEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.marginMobile,
+              AppSpacing.marginMobile,
+              AppSpacing.marginMobile,
+              0,
+            ),
+            sliver: SliverList.builder(
+              itemCount: active.length,
+              itemBuilder: (context, index) => Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                 child: _StaffOrderCard(
-                  order: order,
+                  order: active[index],
                   onUpdateStatus: onUpdateStatus,
                 ),
               ),
-        ],
+            ),
+          ),
+        if (closed.isNotEmpty)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.marginMobile,
+              active.isNotEmpty ? AppSpacing.lg : AppSpacing.marginMobile,
+              AppSpacing.marginMobile,
+              showHistory ? 0 : AppSpacing.marginMobile,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: InkWell(
+                onTap: onToggleHistory,
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Completed & Cancelled (${closed.length})',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.onSurface,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        showHistory ? Icons.expand_less : Icons.expand_more,
+                        color: AppColors.secondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (visibleClosed.isNotEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.marginMobile,
+              0,
+              AppSpacing.marginMobile,
+              AppSpacing.marginMobile,
+            ),
+            sliver: SliverList.builder(
+              itemCount: visibleClosed.length,
+              itemBuilder: (context, index) => Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                child: _StaffOrderCard(
+                  order: visibleClosed[index],
+                  onUpdateStatus: onUpdateStatus,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -273,6 +421,27 @@ class _StaffOrderCard extends StatelessWidget {
                   color: AppColors.onSurface,
                 ),
               ),
+              if (order.pickupCode != null) ...[
+                const SizedBox(width: AppSpacing.xs),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceContainer,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'PIN: ${order.pickupCode}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+              ],
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -461,7 +630,7 @@ class _ErrorView extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              '$error',
+              FirebaseErrors.describe(error),
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 12,

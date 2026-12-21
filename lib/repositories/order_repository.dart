@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // `Order` from Cloud Firestore clashes with the app's `Order` model.
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 
@@ -44,21 +46,17 @@ class OrderRepository {
     if (email != null) data['userEmail'] = email;
     data['placedAt'] = Timestamp.fromDate(order.placedAt.toUtc());
     final doc = await _orders.add(data);
-    final saved = order.copyWith(
-      docId: doc.id,
-      userId: uid,
-      userEmail: email,
-    );
+    final saved = order.copyWith(docId: doc.id, userId: uid, userEmail: email);
     await _localDatabase?.cacheOrder(saved, userId: uid);
     return saved;
   }
 
-  /// Loads the signed-in user's orders, newest first. Returns an empty list
-  /// when signed out.
+  /// Loads the signed-in user's recent orders, newest first. Returns an empty
+  /// list when signed out.
   ///
   /// Falls back to the cached orders when the Firestore read fails; throws a
   /// [FirebaseException] only when there is no cache either.
-  Future<List<Order>> fetchOrders() async {
+  Future<List<Order>> fetchOrders({int limit = 50}) async {
     final uid = _uid;
     if (uid == null) return const [];
 
@@ -66,6 +64,7 @@ class OrderRepository {
       final snapshot = await _orders
           .where('userId', isEqualTo: uid)
           .orderBy('placedAt', descending: true)
+          .limit(limit)
           .get();
       final result = _ordersFromSnapshot(snapshot);
       await _localDatabase?.cacheOrders(result, userId: uid);
@@ -79,30 +78,81 @@ class OrderRepository {
 
   /// Streams the signed-in user's orders, newest first, re-emitting whenever
   /// the `orders` collection changes. Emits an empty list when signed out.
-  Stream<List<Order>> watchOrders() {
+  ///
+  /// The last cached orders are emitted first so the screen has content
+  /// immediately and still works offline. Each successful snapshot refreshes
+  /// the cache, and a stream failure keeps the cached orders instead of
+  /// discarding them.
+  Stream<List<Order>> watchOrders({int limit = 50}) {
+    late StreamController<List<Order>> controller;
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? serverSubscription;
     final uid = _uid;
-    if (uid == null) return Stream<List<Order>>.value(const []);
-    return _orders
-        .where('userId', isEqualTo: uid)
-        .orderBy('placedAt', descending: true)
-        .snapshots()
-        .map(_ordersFromSnapshot);
+    var cached = const <Order>[];
+    var cancelled = false;
+
+    Future<void> start() async {
+      if (uid == null) {
+        controller.add(const <Order>[]);
+        await controller.close();
+        return;
+      }
+
+      cached = await _localDatabase?.readOrders(uid) ?? const <Order>[];
+      if (cancelled) return;
+      if (cached.isNotEmpty) controller.add(cached);
+
+      serverSubscription = _orders
+          .where('userId', isEqualTo: uid)
+          .orderBy('placedAt', descending: true)
+          .limit(limit)
+          .snapshots()
+          .listen(
+            (snapshot) async {
+              final result = _ordersFromSnapshot(snapshot);
+              await _localDatabase?.cacheOrders(result, userId: uid);
+              if (!cancelled) controller.add(result);
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              if (!controller.isClosed && cached.isEmpty) {
+                controller.addError(error, stackTrace);
+              }
+            },
+            onDone: () {
+              if (!controller.isClosed) controller.close();
+            },
+          );
+    }
+
+    controller = StreamController<List<Order>>(
+      onListen: () => unawaited(start()),
+      onCancel: () {
+        cancelled = true;
+        serverSubscription?.cancel();
+      },
+    );
+
+    return controller.stream;
   }
 
-  /// Loads every order across all users, newest first.
+  /// Loads recent orders across all users, newest first.
   ///
   /// Used by the staff dashboard to show the incoming-order queue. Throws a
   /// [FirebaseException] if the read fails.
-  Future<List<Order>> fetchAllOrders() async {
-    final snapshot = await _orders.orderBy('placedAt', descending: true).get();
+  Future<List<Order>> fetchAllOrders({int limit = 100}) async {
+    final snapshot = await _orders
+        .orderBy('placedAt', descending: true)
+        .limit(limit)
+        .get();
     return _ordersFromSnapshot(snapshot);
   }
 
-  /// Streams every order across all users, newest first, so the staff
-  /// dashboard reflects newly placed orders in real time.
-  Stream<List<Order>> watchAllOrders() {
+  /// Streams recent orders across all users, newest first, so the staff
+  /// dashboard reflects newly placed orders in real time without scanning
+  /// unbounded history.
+  Stream<List<Order>> watchAllOrders({int limit = 100}) {
     return _orders
         .orderBy('placedAt', descending: true)
+        .limit(limit)
         .snapshots()
         .map(_ordersFromSnapshot);
   }
@@ -163,6 +213,9 @@ class OrderRepository {
       status: Order.statusFromName(data['status']?.toString()),
       userId: data['userId']?.toString(),
       userEmail: data['userEmail']?.toString(),
+      paymentMethod: data['paymentMethod']?.toString(),
+      paymentStatus: data['paymentStatus']?.toString(),
+      pickupCode: data['pickupCode']?.toString(),
     );
   }
 }

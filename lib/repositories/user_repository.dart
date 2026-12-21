@@ -11,11 +11,13 @@ class UserRepository {
   final FirebaseFirestore? _firestore;
   FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
 
-  /// Loads every user, sorted by name. Reads without an `orderBy` so documents
-  /// missing optional fields are still returned.
-  Future<List<UserProfile>> fetchUsers() async {
-    final snapshot =
-        await _db.collection(AppConfig.usersCollection).get();
+  /// Loads users (bounded to [limit] to prevent unbounded collection scans),
+  /// sorted by name.
+  Future<List<UserProfile>> fetchUsers({int limit = 200}) async {
+    final snapshot = await _db
+        .collection(AppConfig.usersCollection)
+        .limit(limit)
+        .get();
     final users = [
       for (final doc in snapshot.docs) UserProfile.fromMap(doc.id, doc.data()),
     ];
@@ -25,9 +27,14 @@ class UserRepository {
     return users;
   }
 
-  /// Streams every user, sorted by name, so the admin panel stays in sync.
-  Stream<List<UserProfile>> watchUsers() {
-    return _db.collection(AppConfig.usersCollection).snapshots().map((snapshot) {
+  /// Streams users (bounded to [limit]), sorted by name, so the admin panel
+  /// stays in sync without downloading unbounded user directories.
+  Stream<List<UserProfile>> watchUsers({int limit = 200}) {
+    return _db
+        .collection(AppConfig.usersCollection)
+        .limit(limit)
+        .snapshots()
+        .map((snapshot) {
       final users = [
         for (final doc in snapshot.docs)
           UserProfile.fromMap(doc.id, doc.data()),

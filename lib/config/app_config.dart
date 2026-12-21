@@ -1,7 +1,7 @@
-/// App-wide Firebase configuration.
+/// App-wide Firebase and campus food court configuration.
 ///
-/// Keeping these values in one place avoids scattering collection names and the
-/// allowed student domain through the UI code.
+/// Keeping these values in one place avoids scattering collection names,
+/// contact details, and the allowed student domain through the UI code.
 class AppConfig {
   AppConfig._();
 
@@ -25,4 +25,14 @@ class AppConfig {
   /// Each document carries a `userId` field so students can read their own
   /// orders while staff read the whole queue.
   static const String ordersCollection = 'orders';
+
+  /// Top-level collection storing student feedback submissions.
+  static const String feedbackCollection = 'feedback';
+
+  /// Top-level collection storing reported order/app issues.
+  static const String supportTicketsCollection = 'support_tickets';
+
+  /// Campus food court helpdesk numbers (configurable for deployment).
+  static const String foodCourtPhone = '+91 452 248 2240';
+  static const String foodCourtAdminPhone = '+91 452 248 2241';
 }

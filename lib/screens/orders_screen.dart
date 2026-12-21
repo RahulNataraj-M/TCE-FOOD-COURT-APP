@@ -25,25 +25,137 @@ class OrdersScreen extends StatelessWidget {
           Expanded(
             child: ListenableBuilder(
               listenable: ordersController,
-              builder: (context, _) => ListView(
-                padding: const EdgeInsets.only(
-                  left: AppSpacing.marginMobile,
-                  right: AppSpacing.marginMobile,
-                  top: AppSpacing.lg,
-                  bottom: 24,
-                ),
-                children: [
-                  if (ordersController.lastError != null)
-                    _OrdersErrorNotice(
-                      message: FirebaseErrors.describe(
-                        ordersController.lastError!,
+              builder: (context, _) {
+                final activeOrders = ordersController.activeOrders;
+                final history = ordersController.history;
+                return CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.marginMobile,
+                        AppSpacing.lg,
+                        AppSpacing.marginMobile,
+                        0,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (ordersController.lastError != null)
+                              _OrdersErrorNotice(
+                                message: FirebaseErrors.describe(
+                                  ordersController.lastError!,
+                                ),
+                              ),
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: AppSpacing.md,
+                              ),
+                              child: Text(
+                                activeOrders.length > 1
+                                    ? 'Active Orders'
+                                    : 'Active Order',
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if (activeOrders.isEmpty)
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(AppSpacing.lg),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceContainerLowest,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppColors.borderSubtle,
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: const Text(
+                                  'No active order right now.',
+                                  style: TextStyle(
+                                    color: AppColors.secondary,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  _ActiveOrderSection(order: ordersController.activeOrder),
-                  const SizedBox(height: AppSpacing.xl),
-                  _OrderHistorySection(orders: ordersController.history),
-                ],
-              ),
+                    if (activeOrders.isNotEmpty)
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.marginMobile,
+                        ),
+                        sliver: SliverList.builder(
+                          itemCount: activeOrders.length,
+                          itemBuilder: (context, index) => Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.md,
+                            ),
+                            child: _ActiveOrderCard(order: activeOrders[index]),
+                          ),
+                        ),
+                      ),
+                    const SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        AppSpacing.marginMobile,
+                        AppSpacing.xl,
+                        AppSpacing.marginMobile,
+                        AppSpacing.md,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: Text(
+                          'Order History',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (history.isEmpty)
+                      const SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          AppSpacing.marginMobile,
+                          AppSpacing.sm,
+                          AppSpacing.marginMobile,
+                          24,
+                        ),
+                        sliver: SliverToBoxAdapter(
+                          child: Text(
+                            'No past orders yet.',
+                            style: TextStyle(
+                              color: AppColors.secondary,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.marginMobile,
+                          0,
+                          AppSpacing.marginMobile,
+                          24,
+                        ),
+                        sliver: SliverList.builder(
+                          itemCount: history.length,
+                          itemBuilder: (context, index) => Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.md,
+                            ),
+                            child: _HistoryCard(order: history[index]),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -123,154 +235,155 @@ class _OrdersHeader extends StatelessWidget {
   }
 }
 
-class _ActiveOrderSection extends StatelessWidget {
-  final Order? order;
+class _ActiveOrderCard extends StatelessWidget {
+  final Order order;
 
-  const _ActiveOrderSection({required this.order});
+  const _ActiveOrderCard({required this.order});
 
   @override
   Widget build(BuildContext context) {
-    final order = this.order;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.only(bottom: AppSpacing.md),
-          child: Text(
-            'Active Order',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+    final canModify = order.status == OrderStatus.placed;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.borderSubtle),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black12,
+            blurRadius: 8,
+            offset: Offset(0, 2),
           ),
-        ),
-        if (order == null)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.borderSubtle),
-            ),
-            alignment: Alignment.center,
-            child: const Text(
-              'No active order right now.',
-              style: TextStyle(color: AppColors.secondary, fontSize: 14),
-            ),
-          )
-        else
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.borderSubtle),
-              boxShadow: const [
-                BoxShadow(
-                  color: Colors.black12,
-                  blurRadius: 8,
-                  offset: Offset(0, 2),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _OrderIdRow(order: order),
+          if (order.pickupCode != null) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: 4,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceContainer,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                'Pickup PIN: ${order.pickupCode}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
                 ),
-              ],
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _OrderIdRow(order: order),
-                const SizedBox(height: AppSpacing.md),
-                for (var i = 0; i < order.items.length; i++) ...[
-                  if (i > 0) const Divider(color: AppColors.surfaceContainer),
-                  Padding(
-                    padding: EdgeInsets.symmetric(vertical: AppSpacing.xs),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          order.items[i].name,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            color: AppColors.onSurface,
-                          ),
-                        ),
-                        Text(
-                          'x ${order.items[i].quantity}',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            color: AppColors.secondary,
-                          ),
-                        ),
-                      ],
+          ],
+          const SizedBox(height: AppSpacing.md),
+          for (var i = 0; i < order.items.length; i++) ...[
+            if (i > 0) const Divider(color: AppColors.surfaceContainer),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    order.items[i].name,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      color: AppColors.onSurface,
+                    ),
+                  ),
+                  Text(
+                    'x ${order.items[i].quantity}',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      color: AppColors.secondary,
                     ),
                   ),
                 ],
-                const SizedBox(height: AppSpacing.xs),
-                _StatusTimeline(status: order.status),
-                const SizedBox(height: AppSpacing.lg),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: OutlinedButton(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const CancelOrderScreen(),
-                              ),
-                            );
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.primary,
-                            side: const BorderSide(color: AppColors.primary),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          child: const Text(
-                            'Cancel Order',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.6,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: FilledButton(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const ReplaceOrderScreen(),
-                              ),
-                            );
-                          },
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: AppColors.onPrimary,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          child: const Text(
-                            'Replace Order',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.6,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
+          ],
+          const SizedBox(height: AppSpacing.xs),
+          _StatusTimeline(status: order.status),
+          const SizedBox(height: AppSpacing.lg),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 48,
+                  child: OutlinedButton(
+                    onPressed: canModify
+                        ? () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => CancelOrderScreen(order: order),
+                              ),
+                            );
+                          }
+                        : null,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primary,
+                      side: BorderSide(
+                        color: canModify
+                            ? AppColors.primary
+                            : AppColors.borderSubtle,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    child: const Text(
+                      'Cancel Order',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: SizedBox(
+                  height: 48,
+                  child: FilledButton(
+                    onPressed: canModify
+                        ? () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => ReplaceOrderScreen(order: order),
+                              ),
+                            );
+                          }
+                        : null,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: AppColors.onPrimary,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    child: const Text(
+                      'Replace Order',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -437,41 +550,6 @@ class _TimelineStep extends StatelessWidget {
   }
 }
 
-class _OrderHistorySection extends StatelessWidget {
-  final List<Order> orders;
-
-  const _OrderHistorySection({required this.orders});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.only(bottom: AppSpacing.md),
-          child: Text(
-            'Order History',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-          ),
-        ),
-        if (orders.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpacing.sm),
-            child: Text(
-              'No past orders yet.',
-              style: TextStyle(color: AppColors.secondary, fontSize: 14),
-            ),
-          ),
-        for (final order in orders)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.md),
-            child: _HistoryCard(order: order),
-          ),
-      ],
-    );
-  }
-}
-
 class _HistoryCard extends StatelessWidget {
   final Order order;
 
@@ -593,16 +671,25 @@ class _HistoryCard extends StatelessWidget {
                   height: 44,
                   child: FilledButton(
                     onPressed: () {
-                      CartController.instance.addOrder(order);
+                      final menu = AppScope.of(context).menuController.items;
+                      final skipped = CartController.instance.addOrder(
+                        order,
+                        currentMenu: menu,
+                      );
+                      final msg = skipped.isEmpty
+                          ? 'Items added to your cart'
+                          : 'Added available items. Unavailable: ${skipped.join(', ')}';
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Items added to your cart'),
+                        SnackBar(
+                          content: Text(msg),
                           behavior: SnackBarBehavior.floating,
                         ),
                       );
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const CartScreen()),
-                      );
+                      if (CartController.instance.itemCount > 0) {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const CartScreen()),
+                        );
+                      }
                     },
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.surfaceContainer,

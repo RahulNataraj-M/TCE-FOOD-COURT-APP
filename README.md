@@ -24,14 +24,21 @@ local SQLite cache.
    firebase deploy --only firestore:rules
    ```
 
-   The menu is readable by everyone, while user profiles and orders are
-   restricted to the authenticated owner. Email/password and Google accounts
-   must use an address ending in `@student.tce.edu`. New account creation also
-   collects first name, last name, phone number, student email, and password.
-   Orders are stored at
-   `users/{uid}/orders/{orderId}`.
+   The menu is readable by signed-in `@student.tce.edu`, staff, and admin
+   accounts. User profiles are restricted to the owner and admins, while orders
+   live in the top-level `orders/{orderId}` collection (so staff can monitor the
+   queue and students can read their own orders). Student email/password and
+   Google accounts must use an address ending in `@student.tce.edu`. New account
+   creation also collects first name, last name, phone number, student email, and
+   password.
 
 ## Verify locally
+
+```text
+./scripts/test-pipeline.sh
+```
+
+Or run the Flutter commands directly:
 
 ```text
 flutter pub get
@@ -53,6 +60,4 @@ offline:
   cannot be reached. Cached orders are scoped per signed-in user.
 
 If Firestore is unavailable and nothing is cached, the app keeps its bundled
-menu catalog. If a signed-in user has no orders, the Orders screen shows its
-bundled sample orders. The cache is disabled on web, where sqflite has no
-implementation.
+menu catalog. The cache is disabled on web, where sqflite has no implementation.

@@ -5,6 +5,7 @@ import '../controllers/menu_controller.dart';
 import '../controllers/orders_controller.dart';
 import '../repositories/menu_repository.dart';
 import '../repositories/order_repository.dart';
+import '../repositories/support_repository.dart';
 import '../repositories/user_repository.dart';
 import 'auth_service.dart';
 import 'local_database.dart';
@@ -22,8 +23,10 @@ class AppServices {
     required this.userRepository,
     required this.menuController,
     required this.ordersController,
+    SupportRepository? supportRepository,
     this.localDatabase,
-  });
+  }) : supportRepository =
+           supportRepository ?? SupportRepository(authService: authService);
 
   /// Wires the real Firebase Authentication, Cloud Firestore and SQLite cache.
   factory AppServices.production() {
@@ -39,6 +42,7 @@ class AppServices {
       menuRepository: menuRepository,
       orderRepository: orderRepository,
       userRepository: UserRepository(),
+      supportRepository: SupportRepository(authService: authService),
       menuController: MenuController(
         repository: menuRepository,
         authService: authService,
@@ -55,6 +59,7 @@ class AppServices {
   final MenuRepository menuRepository;
   final OrderRepository orderRepository;
   final UserRepository userRepository;
+  final SupportRepository supportRepository;
   final MenuController menuController;
   final OrdersController ordersController;
 

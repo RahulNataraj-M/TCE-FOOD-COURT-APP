@@ -5,7 +5,9 @@ import '../services/firebase_errors.dart';
 import '../theme/app_theme.dart';
 
 class CancelOrderScreen extends StatefulWidget {
-  const CancelOrderScreen({super.key});
+  final Order? order;
+
+  const CancelOrderScreen({super.key, this.order});
 
   @override
   State<CancelOrderScreen> createState() => _CancelOrderScreenState();
@@ -56,8 +58,8 @@ class _CancelOrderScreenState extends State<CancelOrderScreen> {
             child: ListenableBuilder(
               listenable: controller,
               builder: (context, _) {
-                final order = controller.activeOrder;
-                if (order == null) {
+                final order = widget.order ?? controller.activeOrder;
+                if (order == null || !order.isActive) {
                   return const _NoActiveOrder();
                 }
                 return _CancelBody(
@@ -225,7 +227,9 @@ class _CancelBody extends StatelessWidget {
             width: double.infinity,
             height: 48,
             child: OutlinedButton(
-              onPressed: isCancelling ? null : onCancel,
+              onPressed: isCancelling || order.status != OrderStatus.placed
+                  ? null
+                  : onCancel,
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.error,
                 side: const BorderSide(color: AppColors.error, width: 2),
@@ -251,6 +255,17 @@ class _CancelBody extends StatelessWidget {
                     ),
             ),
           ),
+          if (order.status != OrderStatus.placed) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'This order is already ${order.status.name} and can no longer be cancelled.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.error,
+              ),
+            ),
+          ],
         ],
       ),
     );

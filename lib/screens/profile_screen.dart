@@ -6,12 +6,30 @@ import '../services/auth_service.dart';
 import '../services/firebase_errors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import 'cart_screen.dart';
 import 'contact_screen.dart';
-import 'menu_screen.dart';
 import 'orders_screen.dart';
 
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  final _frequentItemsKey = GlobalKey();
+
+  void _scrollToFrequentItems() {
+    final target = _frequentItemsKey.currentContext;
+    if (target != null) {
+      Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,12 +46,20 @@ class ProfileScreen extends StatelessWidget {
               children: [
                 const _ProfileCard(),
                 const SizedBox(height: AppSpacing.lg),
-                const _MenuList(),
+                _MenuList(onFrequentItems: _scrollToFrequentItems),
                 const SizedBox(height: AppSpacing.lg),
                 ListenableBuilder(
-                  listenable: services.menuController,
-                  builder: (context, _) => _FrequentItems(
-                    items: services.menuController.items,
+                  listenable: Listenable.merge([
+                    services.menuController,
+                    services.ordersController,
+                  ]),
+                  builder: (context, _) => KeyedSubtree(
+                    key: _frequentItemsKey,
+                    child: _FrequentItems(
+                      items: services.menuController.items,
+                      personalCounts:
+                          services.ordersController.personalItemCounts,
+                    ),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -81,7 +107,7 @@ class _ProfileHeader extends StatelessWidget {
                 IconButton(
                   onPressed: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const MenuScreen()),
+                      MaterialPageRoute(builder: (_) => const CartScreen()),
                     );
                   },
                   icon: const Icon(Icons.shopping_cart, color: AppColors.primary),
@@ -163,7 +189,9 @@ class _ProfileCard extends StatelessWidget {
 }
 
 class _MenuList extends StatelessWidget {
-  const _MenuList();
+  final VoidCallback onFrequentItems;
+
+  const _MenuList({required this.onFrequentItems});
 
   @override
   Widget build(BuildContext context) {
@@ -179,9 +207,10 @@ class _MenuList extends StatelessWidget {
           },
         ),
         const SizedBox(height: AppSpacing.xs),
-        const _ProfileItem(
+        _ProfileItem(
           icon: Icons.favorite,
           label: 'Frequent Items',
+          onTap: onFrequentItems,
         ),
         const SizedBox(height: AppSpacing.xs),
         _ProfileItem(
@@ -194,9 +223,14 @@ class _MenuList extends StatelessWidget {
           },
         ),
         const SizedBox(height: AppSpacing.xs),
-        const _ProfileItem(
+        _ProfileItem(
           icon: Icons.chat,
           label: 'Feedback',
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const ContactScreen()),
+            );
+          },
         ),
       ],
     );
@@ -212,7 +246,7 @@ class _ProfileItem extends StatelessWidget {
     required this.icon,
     required this.label,
     this.onTap,
-  }) : super();
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -255,13 +289,31 @@ class _ProfileItem extends StatelessWidget {
 
 class _FrequentItems extends StatelessWidget {
   final List<MenuItem> items;
+  final Map<String, int> personalCounts;
 
-  const _FrequentItems({required this.items});
+  const _FrequentItems({required this.items, required this.personalCounts});
 
   @override
   Widget build(BuildContext context) {
-    final frequent = items.where((i) => i.timesOrdered > 0).toList()
-      ..sort((a, b) => b.timesOrdered.compareTo(a.timesOrdered));
+    final entries = <({MenuItem item, int count})>[];
+    if (personalCounts.isNotEmpty) {
+      for (final item in items) {
+        final count = personalCounts[item.name] ?? 0;
+        if (count > 0) entries.add((item: item, count: count));
+      }
+      entries.sort((a, b) => b.count.compareTo(a.count));
+    }
+    if (entries.isEmpty) {
+      for (final item in items) {
+        if (item.timesOrdered > 0) {
+          entries.add((item: item, count: item.timesOrdered));
+        }
+      }
+      entries.sort((a, b) => b.count.compareTo(a.count));
+    }
+
+    if (entries.isEmpty) return const SizedBox.shrink();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -272,10 +324,10 @@ class _FrequentItems extends StatelessWidget {
             style: Theme.of(context).textTheme.headlineMedium,
           ),
         ),
-        for (final item in frequent)
+        for (final entry in entries)
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: _FrequentItemCard(item: item),
+            child: _FrequentItemCard(item: entry.item, count: entry.count),
           ),
       ],
     );
@@ -284,8 +336,9 @@ class _FrequentItems extends StatelessWidget {
 
 class _FrequentItemCard extends StatelessWidget {
   final MenuItem item;
+  final int count;
 
-  const _FrequentItemCard({required this.item});
+  const _FrequentItemCard({required this.item, required this.count});
 
   @override
   Widget build(BuildContext context) {
@@ -323,7 +376,7 @@ class _FrequentItemCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Ordered ${item.timesOrdered} ${item.timesOrdered == 1 ? 'time' : 'times'}',
+                  'Ordered $count ${count == 1 ? 'time' : 'times'}',
                   style: const TextStyle(
                     fontSize: 14,
                     color: AppColors.secondary,

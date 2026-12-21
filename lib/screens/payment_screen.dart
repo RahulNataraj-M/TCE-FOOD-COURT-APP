@@ -38,6 +38,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
         id: Order.generateDisplayId(),
         total: cart.total,
         placedAt: DateTime.now(),
+        paymentMethod: _selected.name,
+        paymentStatus: 'pending_gateway',
+        pickupCode: Order.generatePickupCode(),
         items: [
           for (final entry in cart.items)
             OrderItem(
@@ -131,6 +134,36 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   selected: _selected == _PayMethod.netBanking,
                   onTap: () => setState(() => _selected = _PayMethod.netBanking),
                 ),
+                const SizedBox(height: AppSpacing.md),
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceContainer,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.borderSubtle),
+                  ),
+                  child: const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.info_outline,
+                        size: 18,
+                        color: AppColors.secondary,
+                      ),
+                      SizedBox(width: AppSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          'Campus Pay mode: online gateway settlement is disabled until merchant keys are configured. Show your 4-digit pickup PIN at the counter.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.secondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 80),
               ],
             ),
           ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../controllers/cart_controller.dart';
 import '../../services/app_scope.dart';
 import '../../services/auth_service.dart';
 import '../../services/firebase_errors.dart';
@@ -131,6 +132,7 @@ class _LogoutButton extends StatelessWidget {
   Future<void> _signOut(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    CartController.instance.clear();
     try {
       await authService.signOut();
       navigator.popUntil((route) => route.isFirst);

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../models/app_role.dart';
 import '../../models/user_profile.dart';
 import '../../services/app_scope.dart';
+import '../../services/firebase_errors.dart';
 import '../../theme/app_theme.dart';
 
 /// Admin user management: lists all users with their current role and allows
@@ -61,12 +62,24 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
 
   Future<void> _changeRole(UserProfile user, AppRole newRole) async {
     final messenger = ScaffoldMessenger.of(context);
+    final currentUid = AppScope.of(context).authService.currentUser?.uid;
+    if (user.uid == currentUid) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('You cannot change your own administrator role.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     try {
       await AppScope.of(context).userRepository.updateRole(user.uid, newRole);
     } on Object catch (error) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text('Failed to update role: $error'),
+          content: Text(
+            'Failed to update role: ${FirebaseErrors.describe(error)}',
+          ),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -137,7 +150,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                             const Icon(Icons.error_outline,
                                 size: 48, color: AppColors.error),
                             const SizedBox(height: AppSpacing.sm),
-                            Text('$_error'),
+                            Text(FirebaseErrors.describe(_error!)),
                             const SizedBox(height: AppSpacing.md),
                             FilledButton(
                               onPressed: _subscribe,
@@ -148,23 +161,34 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                       )
                     : RefreshIndicator(
                         onRefresh: () async => _subscribe(),
-                        child: ListView(
-                          padding: const EdgeInsets.all(
-                            AppSpacing.marginMobile,
-                          ),
-                          children: [
-                            for (final user in _filtered)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  bottom: AppSpacing.sm,
-                                ),
-                                child: _UserCard(
-                                  user: user,
-                                  onChanged: (role) =>
-                                      _changeRole(user, role),
-                                ),
+                        child: Builder(
+                          builder: (context) {
+                            final filtered = _filtered;
+                            final currentUid = AppScope.of(context)
+                                .authService
+                                .currentUser
+                                ?.uid;
+                            return ListView.builder(
+                              padding: const EdgeInsets.all(
+                                AppSpacing.marginMobile,
                               ),
-                          ],
+                              itemCount: filtered.length,
+                              itemBuilder: (context, index) {
+                                final user = filtered[index];
+                                return Padding(
+                                  padding: const EdgeInsets.only(
+                                    bottom: AppSpacing.sm,
+                                  ),
+                                  child: _UserCard(
+                                    user: user,
+                                    isCurrentUser: user.uid == currentUid,
+                                    onChanged: (role) =>
+                                        _changeRole(user, role),
+                                  ),
+                                );
+                              },
+                            );
+                          },
                         ),
                       ),
           ),
@@ -176,9 +200,14 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
 
 class _UserCard extends StatelessWidget {
   final UserProfile user;
+  final bool isCurrentUser;
   final ValueChanged<AppRole> onChanged;
 
-  const _UserCard({required this.user, required this.onChanged});
+  const _UserCard({
+    required this.user,
+    required this.isCurrentUser,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -227,6 +256,16 @@ class _UserCard extends StatelessWidget {
                     color: AppColors.secondary,
                   ),
                 ),
+                if (user.phoneNumber.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    user.phoneNumber,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.secondary,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 4),
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -249,19 +288,32 @@ class _UserCard extends StatelessWidget {
               ],
             ),
           ),
-          PopupMenuButton<AppRole>(
-            icon: const Icon(Icons.more_vert, color: AppColors.secondary),
-            tooltip: 'Change role',
-            onSelected: onChanged,
-            itemBuilder: (context) => [
-              for (final r in AppRole.values)
-                PopupMenuItem(
-                  value: r,
-                  enabled: r != role,
-                  child: Text(r.label),
+          if (isCurrentUser)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+              child: Text(
+                'You',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.secondary,
                 ),
-            ],
-          ),
+              ),
+            )
+          else
+            PopupMenuButton<AppRole>(
+              icon: const Icon(Icons.more_vert, color: AppColors.secondary),
+              tooltip: 'Change role',
+              onSelected: onChanged,
+              itemBuilder: (context) => [
+                for (final r in AppRole.values)
+                  PopupMenuItem(
+                    value: r,
+                    enabled: r != role,
+                    child: Text(r.label),
+                  ),
+              ],
+            ),
         ],
       ),
     );

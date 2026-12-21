@@ -25,17 +25,64 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      CartController.instance.clear();
+      if (!mounted) return;
+      if (_order != null) {
+        CartController.instance.clear();
+      }
     });
   }
 
-  Order get _order =>
-      widget.order ??
-      AppScope.of(context).ordersController.activeOrder ??
-      SampleOrders.activeOrder;
+  Order? get _order =>
+      widget.order ?? AppScope.of(context).ordersController.activeOrder;
 
   @override
   Widget build(BuildContext context) {
+    final order = _order;
+    if (order == null) {
+      return Scaffold(
+        backgroundColor: AppColors.surface,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.marginMobile),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.receipt_long_outlined,
+                  size: 48,
+                  color: AppColors.secondary,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                const Text(
+                  'No order details found.',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.onSurface,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                SizedBox(
+                  height: 48,
+                  child: FilledButton(
+                    onPressed: () {
+                      MainShellScope.maybeOf(context)?.selectTab(0);
+                      Navigator.of(context).popUntil((route) => route.isFirst);
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primaryContainer,
+                      foregroundColor: AppColors.onPrimary,
+                    ),
+                    child: const Text('Back to Home'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.surface,
       body: Center(
@@ -80,7 +127,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: AppSpacing.xl),
-                _OrderDetailsCard(order: _order),
+                _OrderDetailsCard(order: order),
                 const SizedBox(height: AppSpacing.xl),
                 SizedBox(
                   width: double.infinity,
@@ -191,6 +238,10 @@ class _OrderDetailsCard extends StatelessWidget {
       child: Column(
         children: [
           _DetailRow(label: 'Order Number', value: order.id),
+          if (order.pickupCode != null) ...[
+            const Divider(color: AppColors.borderSubtle, height: AppSpacing.md),
+            _DetailRow(label: 'Pickup PIN', value: order.pickupCode!),
+          ],
           const Divider(color: AppColors.borderSubtle, height: AppSpacing.md),
           _DetailRow(label: 'Total Amount', value: '₹${order.total}'),
           const Divider(color: AppColors.borderSubtle, height: AppSpacing.md),

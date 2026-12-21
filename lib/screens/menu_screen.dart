@@ -8,7 +8,9 @@ import '../widgets/common.dart';
 import 'cart_screen.dart';
 
 class MenuScreen extends StatefulWidget {
-  const MenuScreen({super.key});
+  final String initialQuery;
+
+  const MenuScreen({super.key, this.initialQuery = ''});
 
   @override
   State<MenuScreen> createState() => _MenuScreenState();
@@ -16,8 +18,10 @@ class MenuScreen extends StatefulWidget {
 
 class _MenuScreenState extends State<MenuScreen> {
   String _selectedCategory = 'All';
-  String _query = '';
-  final _searchController = TextEditingController();
+  late String _query = widget.initialQuery;
+  late final TextEditingController _searchController = TextEditingController(
+    text: widget.initialQuery,
+  );
 
   @override
   void dispose() {
@@ -48,56 +52,95 @@ class _MenuScreenState extends State<MenuScreen> {
             children: [
               _MenuHeader(cart: cart),
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.only(
-                    left: AppSpacing.marginMobile,
-                    right: AppSpacing.marginMobile,
-                    bottom: 160,
-                    top: AppSpacing.md,
-                  ),
-                  children: [
-                    _SearchBar(
-                      controller: _searchController,
-                      onChanged: (v) => setState(() => _query = v),
-                    ),
-                    const SizedBox(height: AppSpacing.marginMobile),
-                    ListenableBuilder(
-                      listenable: menuController,
-                      builder: (context, _) {
-                        final categories = menuController.categories;
-                        // The Firestore menu may not contain the chip the user
-                        // had selected, so fall back to "All" for this frame.
-                        final selected = categories.contains(_selectedCategory)
-                            ? _selectedCategory
-                            : 'All';
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (menuController.lastError != null)
-                              _DataNotice(
-                                message:
-                                    'Showing the saved menu. ${FirebaseErrors.describe(menuController.lastError!)}',
-                              ),
-                            _CategoryChips(
-                              categories: categories,
-                              selected: selected,
-                              onSelected: (c) =>
-                                  setState(() => _selectedCategory = c),
+                child: ListenableBuilder(
+                  listenable: menuController,
+                  builder: (context, _) {
+                    final categories = menuController.categories;
+                    // The Firestore menu may not contain the chip the user
+                    // had selected, so fall back to "All" for this frame.
+                    final selected = categories.contains(_selectedCategory)
+                        ? _selectedCategory
+                        : 'All';
+                    final filtered = _filtered(menuController.items, selected);
+                    return CustomScrollView(
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.only(
+                            left: AppSpacing.marginMobile,
+                            right: AppSpacing.marginMobile,
+                            top: AppSpacing.md,
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _SearchBar(
+                                  controller: _searchController,
+                                  onChanged: (v) => setState(() => _query = v),
+                                ),
+                                const SizedBox(
+                                  height: AppSpacing.marginMobile,
+                                ),
+                                if (menuController.lastError != null)
+                                  _DataNotice(
+                                    message:
+                                        'Showing the saved menu. ${FirebaseErrors.describe(menuController.lastError!)}',
+                                  ),
+                                _CategoryChips(
+                                  categories: categories,
+                                  selected: selected,
+                                  onSelected: (c) =>
+                                      setState(() => _selectedCategory = c),
+                                ),
+                                const SizedBox(
+                                  height: AppSpacing.marginMobile,
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: AppSpacing.marginMobile),
-                            ..._filtered(menuController.items, selected)
-                                .map(
-                              (item) => Padding(
+                          ),
+                        ),
+                        if (filtered.isEmpty)
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(
+                              AppSpacing.marginMobile,
+                              AppSpacing.lg,
+                              AppSpacing.marginMobile,
+                              160,
+                            ),
+                            sliver: SliverToBoxAdapter(
+                              child: Center(
+                                child: Text(
+                                  menuController.items.isEmpty
+                                      ? 'No menu items are available right now.'
+                                      : 'No dishes match your search.',
+                                  style: const TextStyle(
+                                    color: AppColors.secondary,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          SliverPadding(
+                            padding: const EdgeInsets.only(
+                              left: AppSpacing.marginMobile,
+                              right: AppSpacing.marginMobile,
+                              bottom: 160,
+                            ),
+                            sliver: SliverList.builder(
+                              itemCount: filtered.length,
+                              itemBuilder: (context, index) => Padding(
                                 padding: const EdgeInsets.only(
-                                    bottom: AppSpacing.md),
-                                child: _MenuFoodCard(item: item),
+                                  bottom: AppSpacing.md,
+                                ),
+                                child: _MenuFoodCard(item: filtered[index]),
                               ),
                             ),
-                          ],
-                        );
-                      },
-                    ),
-                  ],
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],
@@ -205,7 +248,11 @@ class _MenuHeader extends StatelessWidget {
                 Positioned(
                   right: 4,
                   top: 2,
-                  child: CartBadge(count: cart.itemCount),
+                  child: ListenableBuilder(
+                    listenable: cart,
+                    builder: (context, _) =>
+                        CartBadge(count: cart.itemCount),
+                  ),
                 ),
               ],
             ),

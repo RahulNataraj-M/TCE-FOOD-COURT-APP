@@ -14,11 +14,11 @@
 //   1. Admin SDK  - used automatically when a service account key is present at
 //                   `secrets/serviceAccountKey.json` (or the path given by
 //                   GOOGLE_APPLICATION_CREDENTIALS) and `firebase-admin` is
-//                   installed. This is the preferred mode.
-//   2. REST API   - fallback when no service account key is available. It uses
-//                   the public web API key to create the Auth user and that
-//                   user's own ID token to write the Firestore profile. Works
-//                   with zero Node dependencies.
+//                   installed. Required for provisioning `staff` and `admin`
+//                   roles under the hardened Firestore rules.
+//   2. REST API   - fallback when no service account key is available (student
+//                   accounts only under hardened rules). Uses the public web
+//                   API key to create the Auth user and write the profile.
 //
 // Usage:
 //   node scripts/seed-users.js

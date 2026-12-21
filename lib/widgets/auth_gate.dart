@@ -6,6 +6,7 @@ import '../screens/admin/admin_shell.dart';
 import '../screens/login_screen.dart';
 import '../screens/staff/staff_shell.dart';
 import '../services/app_scope.dart';
+import '../theme/app_theme.dart';
 import 'bottom_nav.dart';
 
 /// Chooses the app's root screen from the Firebase Auth session and role.
@@ -27,7 +28,7 @@ class AuthGate extends StatelessWidget {
       builder: (context, snapshot) {
         final user = snapshot.data;
         if (user == null) return const LoginScreen();
-        return const _RoleGate();
+        return _RoleGate(key: ValueKey(user.uid));
       },
     );
   }
@@ -35,7 +36,7 @@ class AuthGate extends StatelessWidget {
 
 /// Resolves the signed-in user's role and renders the matching shell.
 class _RoleGate extends StatefulWidget {
-  const _RoleGate();
+  const _RoleGate({super.key});
 
   @override
   State<_RoleGate> createState() => _RoleGateState();
@@ -47,7 +48,7 @@ class _RoleGateState extends State<_RoleGate> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Resolve the role once, after dependencies are available.
+    // Resolve the role once per signed-in uid.
     _roleFuture ??= AppScope.of(context).authService.currentRole();
   }
 
@@ -56,9 +57,14 @@ class _RoleGateState extends State<_RoleGate> {
     return FutureBuilder<AppRole>(
       future: _roleFuture,
       builder: (context, snapshot) {
-        // While the role is loading, show the student shell so the app is
-        // usable immediately; it swaps once the role resolves.
-        if (!snapshot.hasData) return const MainShell();
+        if (!snapshot.hasData) {
+          return const Scaffold(
+            backgroundColor: AppColors.surface,
+            body: Center(
+              child: CircularProgressIndicator(color: AppColors.primary),
+            ),
+          );
+        }
         switch (snapshot.data!) {
           case AppRole.staff:
             return const StaffShell();
