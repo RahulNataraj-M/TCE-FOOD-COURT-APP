@@ -135,6 +135,30 @@ void main() {
     CartController.instance.clear();
   });
 
+  test('email domains are restricted by role', () {
+    expect(AuthService.isAllowedEmail('student@student.tce.edu'), isTrue);
+    expect(
+      AuthService.isAllowedEmail('admin@tce.edu', role: AppRole.admin),
+      isTrue,
+    );
+    expect(
+      AuthService.isAllowedEmail('staff@tce.edu', role: AppRole.staff),
+      isTrue,
+    );
+    expect(
+      AuthService.isAllowedEmail('admin@example.com', role: AppRole.admin),
+      isFalse,
+    );
+    expect(
+      AuthService.isAllowedEmail('staff@not-tce.edu', role: AppRole.staff),
+      isFalse,
+    );
+    expect(
+      AuthService.isAllowedEmail('student@tce.edu', role: AppRole.student),
+      isFalse,
+    );
+  });
+
   testWidgets('Full ordering flow works end to end', (tester) async {
     final test = buildTestServices();
     await tester.pumpWidget(TceFoodCourtApp(services: test.services));
@@ -918,20 +942,25 @@ void main() {
     },
   );
 
-  test('FirebaseErrors prioritizes FirebaseAuthException over FirebaseException', () {
-    expect(
-      FirebaseErrors.describe(
-        FirebaseAuthException(code: 'network-request-failed'),
-      ),
-      'Cannot reach the server. Check your connection.',
-    );
-    expect(
-      FirebaseErrors.describe(
-        FirebaseAuthException(code: 'account-exists-with-different-credential'),
-      ),
-      'This account is already registered with another sign-in method.',
-    );
-  });
+  test(
+    'FirebaseErrors prioritizes FirebaseAuthException over FirebaseException',
+    () {
+      expect(
+        FirebaseErrors.describe(
+          FirebaseAuthException(code: 'network-request-failed'),
+        ),
+        'Cannot reach the server. Check your connection.',
+      );
+      expect(
+        FirebaseErrors.describe(
+          FirebaseAuthException(
+            code: 'account-exists-with-different-credential',
+          ),
+        ),
+        'This account is already registered with another sign-in method.',
+      );
+    },
+  );
 
   testWidgets('Login screen does not overflow on narrow viewports', (
     tester,

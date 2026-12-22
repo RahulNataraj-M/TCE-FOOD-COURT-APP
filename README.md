@@ -25,12 +25,13 @@ local SQLite cache.
    ```
 
    The menu is readable by signed-in `@student.tce.edu`, staff, and admin
-   accounts. User profiles are restricted to the owner and admins, while orders
-   live in the top-level `orders/{orderId}` collection (so staff can monitor the
-   queue and students can read their own orders). Student email/password and
-   Google accounts must use an address ending in `@student.tce.edu`. New account
-   creation also collects first name, last name, phone number, student email, and
-   password.
+   accounts. Student accounts must use `@student.tce.edu`; staff and admin
+   accounts must use `@tce.edu`. User profiles are restricted to the owner and
+   admins, while orders live in the top-level `orders/{orderId}` collection (so
+   staff can monitor the queue and students can read their own orders). Student
+   email/password and Google accounts must use an address ending in
+   `@student.tce.edu`. New account creation also collects first name, last name,
+   phone number, student email, and password.
 
 ## Verify locally
 

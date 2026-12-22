@@ -124,17 +124,23 @@ service cloud.firestore {
     function isTceStudent() {
       return isSignedIn()
         && request.auth.token.email is string
-        && request.auth.token.email.matches('.*@student\\.tce\\.edu$');
+        && request.auth.token.email.lower().matches('.*@student\\.tce\\.edu$');
+    }
+
+    function isTceStaffOrAdmin() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower().matches('.*@tce\\.edu$');
     }
 
     function isStaff() {
-      return isSignedIn()
+      return isTceStaffOrAdmin()
         && (request.auth.token.role == 'staff'
             || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'staff');
     }
 
     function isAdmin() {
-      return isSignedIn()
+      return isTceStaffOrAdmin()
         && (request.auth.token.role == 'admin'
             || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
     }

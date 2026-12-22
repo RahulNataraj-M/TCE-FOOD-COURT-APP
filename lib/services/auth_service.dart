@@ -48,8 +48,8 @@ abstract class AuthService {
 
   /// Signs in an existing Firebase user with email and password.
   ///
-  /// The [role] parameter controls the domain gate: students must use a
-  /// `@student.tce.edu` address; staff and admin may use any email.
+  /// The [role] parameter controls the domain gate: students must use
+  /// `@student.tce.edu`; staff and admins must use `@tce.edu`.
   Future<User> signInWithEmailPassword(
     String email,
     String password, {
@@ -78,9 +78,10 @@ abstract class AuthService {
 
   static bool isAllowedEmail(String? email, {AppRole role = AppRole.student}) {
     if (email == null || email.isEmpty) return false;
-    // Staff and admin can use any email address.
-    if (role != AppRole.student) return true;
-    return email.toLowerCase().endsWith('@${AppConfig.allowedEmailDomain}');
+    final domain = role == AppRole.student
+        ? AppConfig.allowedEmailDomain
+        : AppConfig.allowedStaffAdminEmailDomain;
+    return email.trim().toLowerCase().endsWith('@$domain');
   }
 }
 
@@ -276,7 +277,7 @@ class FirebaseAuthService implements AuthService {
         AuthFailureReason.unauthorizedDomain,
         role == AppRole.student
             ? 'Only @student.tce.edu accounts can sign in.'
-            : 'Enter a valid email address.',
+            : 'Staff and admin accounts must use an @tce.edu address.',
       );
     }
     if (password.isEmpty) {

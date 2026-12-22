@@ -6,6 +6,7 @@ class AppConfig {
   AppConfig._();
 
   static const String allowedEmailDomain = 'student.tce.edu';
+  static const String allowedStaffAdminEmailDomain = 'tce.edu';
 
   /// Optional OAuth client id for Google Sign-In on web.
   ///
