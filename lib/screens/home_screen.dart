@@ -10,6 +10,7 @@ import 'cart_screen.dart';
 import 'cancel_order_screen.dart';
 import 'contact_screen.dart';
 import 'menu_screen.dart';
+import 'orders_screen.dart';
 import 'replace_order_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -18,7 +19,9 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cart = CartController.instance;
-    final menuController = AppScope.of(context).menuController;
+    final services = AppScope.of(context);
+    final menuController = services.menuController;
+    final ordersController = services.ordersController;
     return Scaffold(
       backgroundColor: AppColors.surfaceGray,
       body: Column(
@@ -33,6 +36,77 @@ class HomeScreen extends StatelessWidget {
                     horizontal: AppSpacing.marginMobile,
                   ),
                   child: _Greeting(),
+                ),
+                ListenableBuilder(
+                  listenable: ordersController,
+                  builder: (context, _) {
+                    final active = ordersController.activeOrders;
+                    if (active.isEmpty) return const SizedBox.shrink();
+                    final label = active.length == 1
+                        ? '1 Active Order · ${active.first.id}'
+                        : '${active.length} Active Orders';
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.marginMobile,
+                        AppSpacing.md,
+                        AppSpacing.marginMobile,
+                        0,
+                      ),
+                      child: Material(
+                        color: AppColors.primaryContainer,
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const OrdersScreen(),
+                              ),
+                            );
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                              vertical: AppSpacing.sm,
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.receipt_long,
+                                  color: AppColors.onPrimary,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: AppSpacing.sm),
+                                Expanded(
+                                  child: Text(
+                                    label,
+                                    style: const TextStyle(
+                                      color: AppColors.onPrimary,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                                const Text(
+                                  'Track',
+                                  style: TextStyle(
+                                    color: AppColors.onPrimary,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.chevron_right,
+                                  color: AppColors.onPrimary,
+                                  size: 18,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 ListenableBuilder(

@@ -29,7 +29,20 @@ class OrdersController extends ChangeNotifier {
   Object? _lastError;
 
   /// Orders cancelled on this device during the current session.
+  /// Keyed by Firestore `docId` (falling back to display `id`) so two orders
+  /// sharing a display id can never hide each other.
   final Set<String> _cancelledIds = <String>{};
+
+  static String orderKey(Order order) => order.docId ?? order.id;
+
+  /// Returns the latest live copy of [target] from [orders], if present.
+  Order? findOrder(Order target) {
+    final targetKey = orderKey(target);
+    for (final existing in _orders) {
+      if (orderKey(existing) == targetKey) return existing;
+    }
+    return null;
+  }
 
   List<Order> get orders => List.unmodifiable(_orders);
 
@@ -43,7 +56,9 @@ class OrdersController extends ChangeNotifier {
 
   /// All orders currently being worked on by the kitchen, newest first.
   List<Order> get activeOrders => _orders
-      .where((order) => order.isActive && !_cancelledIds.contains(order.id))
+      .where(
+        (order) => order.isActive && !_cancelledIds.contains(orderKey(order)),
+      )
       .toList();
 
   /// The most recent active order, if any.
@@ -54,7 +69,9 @@ class OrdersController extends ChangeNotifier {
 
   /// Completed and cancelled orders, newest first.
   List<Order> get history => _orders
-      .where((order) => !order.isActive || _cancelledIds.contains(order.id))
+      .where(
+        (order) => !order.isActive || _cancelledIds.contains(orderKey(order)),
+      )
       .toList();
 
   /// Item order frequencies computed from this student's non-cancelled orders.
@@ -62,7 +79,7 @@ class OrdersController extends ChangeNotifier {
     final counts = <String, int>{};
     for (final order in _orders) {
       if (order.status == OrderStatus.cancelled ||
-          _cancelledIds.contains(order.id)) {
+          _cancelledIds.contains(orderKey(order))) {
         continue;
       }
       for (final item in order.items) {
@@ -95,7 +112,8 @@ class OrdersController extends ChangeNotifier {
   /// Persisted orders are marked [OrderStatus.cancelled] in Firestore and
   /// updated locally immediately.
   Future<void> cancelOrder(Order order) async {
-    _cancelledIds.add(order.id);
+    final key = orderKey(order);
+    _cancelledIds.add(key);
     if (order.docId == null) {
       notifyListeners();
       return;
@@ -111,7 +129,7 @@ class OrdersController extends ChangeNotifier {
       ];
       notifyListeners();
     } on Object {
-      _cancelledIds.remove(order.id);
+      _cancelledIds.remove(key);
       rethrow;
     }
     if (_ordersSubscription == null) {

@@ -72,6 +72,26 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
       );
       return;
     }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Change user role?'),
+        content: Text(
+          'Change ${user.email} from ${user.role.label} to ${newRole.label}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Update role'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     try {
       await AppScope.of(context).userRepository.updateRole(user.uid, newRole);
     } on Object catch (error) {
@@ -164,6 +184,20 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                         child: Builder(
                           builder: (context) {
                             final filtered = _filtered;
+                            if (filtered.isEmpty) {
+                              return const Center(
+                                child: Padding(
+                                  padding: EdgeInsets.all(AppSpacing.xl),
+                                  child: Text(
+                                    'No matching users found.',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      color: AppColors.secondary,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
                             final currentUid = AppScope.of(context)
                                 .authService
                                 .currentUser

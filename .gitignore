@@ -88,3 +88,7 @@ lib/firebase_options.dart
 node_modules/
 npm-debug.log*
 scripts/users.seed.json
+
+# Local audit and test plan docs
+TEST_PLAN.md
+report.md

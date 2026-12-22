@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../controllers/orders_controller.dart';
 import '../models/order.dart';
 import '../services/app_scope.dart';
 import '../services/firebase_errors.dart';
 import '../theme/app_theme.dart';
+import '../widgets/common.dart';
 
 class CancelOrderScreen extends StatefulWidget {
   final Order? order;
@@ -14,13 +16,44 @@ class CancelOrderScreen extends StatefulWidget {
 }
 
 class _CancelOrderScreenState extends State<CancelOrderScreen> {
-  bool _isCancelling = false;
+  String? _cancellingKey;
 
-  Future<void> _cancel(Order order) async {
+  Future<void> _confirmAndCancel(Order order) async {
+    if (_cancellingKey != null || order.status != OrderStatus.placed) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Cancel ${order.id}?'),
+        content: Text(
+          'Are you sure you want to cancel this order? This action cannot be '
+          'undone and your refund of ₹${order.total} will be processed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep Order'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: AppColors.onPrimary,
+            ),
+            child: const Text('Cancel Order'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _cancel(order, popAfter: false);
+  }
+
+  Future<void> _cancel(Order order, {bool popAfter = true}) async {
+    if (_cancellingKey != null) return;
     final controller = AppScope.of(context).ordersController;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
-    setState(() => _isCancelling = true);
+    setState(() => _cancellingKey = OrdersController.orderKey(order));
     try {
       await controller.cancelOrder(order);
       messenger.showSnackBar(
@@ -32,11 +65,15 @@ class _CancelOrderScreenState extends State<CancelOrderScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-      // Return to the previous screen, which now reflects the cancellation.
-      navigator.pop();
+      if (popAfter) {
+        // Return to the previous screen, which now reflects the cancellation.
+        navigator.pop();
+      } else if (mounted) {
+        setState(() => _cancellingKey = null);
+      }
     } on Object catch (error) {
       if (!mounted) return;
-      setState(() => _isCancelling = false);
+      setState(() => _cancellingKey = null);
       messenger.showSnackBar(
         SnackBar(
           content: Text(FirebaseErrors.describe(error)),
@@ -58,15 +95,66 @@ class _CancelOrderScreenState extends State<CancelOrderScreen> {
             child: ListenableBuilder(
               listenable: controller,
               builder: (context, _) {
-                final order = widget.order ?? controller.activeOrder;
-                if (order == null || !order.isActive) {
+                final target = widget.order;
+                if (target != null) {
+                  final live = controller.findOrder(target) ?? target;
+                  if (!live.isActive) {
+                    return const _NoActiveOrder();
+                  }
+                  return _CancelBody(
+                    order: live,
+                    isCancelling:
+                        _cancellingKey == OrdersController.orderKey(live),
+                    onKeep: () => Navigator.of(context).pop(),
+                    onCancel: () => _cancel(live),
+                  );
+                }
+
+                final activeOrders = controller.activeOrders;
+                if (activeOrders.isEmpty) {
                   return const _NoActiveOrder();
                 }
-                return _CancelBody(
-                  order: order,
-                  isCancelling: _isCancelling,
-                  onKeep: () => Navigator.of(context).pop(),
-                  onCancel: () => _cancel(order),
+                if (activeOrders.length == 1) {
+                  final single = activeOrders.single;
+                  return _CancelBody(
+                    order: single,
+                    isCancelling:
+                        _cancellingKey == OrdersController.orderKey(single),
+                    onKeep: () => Navigator.of(context).pop(),
+                    onCancel: () => _cancel(single),
+                  );
+                }
+
+                return ListView.builder(
+                  padding: const EdgeInsets.all(AppSpacing.marginMobile),
+                  itemCount: activeOrders.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                        child: Text(
+                          'You have ${activeOrders.length} active orders. '
+                          'Choose which order to cancel.',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            color: AppColors.secondary,
+                          ),
+                        ),
+                      );
+                    }
+                    final order = activeOrders[index - 1];
+                    final key = OrdersController.orderKey(order);
+                    final isCancellingThis = _cancellingKey == key;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                      child: _CancelableOrderCard(
+                        order: order,
+                        isCancelling: isCancellingThis,
+                        isBusy: _cancellingKey != null,
+                        onCancel: () => _confirmAndCancel(order),
+                      ),
+                    );
+                  },
                 );
               },
             ),
@@ -272,6 +360,75 @@ class _CancelBody extends StatelessWidget {
   }
 }
 
+class _CancelableOrderCard extends StatelessWidget {
+  final Order order;
+  final bool isCancelling;
+  final bool isBusy;
+  final VoidCallback onCancel;
+
+  const _CancelableOrderCard({
+    required this.order,
+    required this.isCancelling,
+    required this.isBusy,
+    required this.onCancel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final canCancel = order.status == OrderStatus.placed;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _OrderSummaryCard(order: order),
+        const SizedBox(height: AppSpacing.xs),
+        SizedBox(
+          height: 44,
+          child: OutlinedButton(
+            onPressed: isBusy || !canCancel ? null : onCancel,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.error,
+              side: BorderSide(
+                color: canCancel ? AppColors.error : AppColors.borderSubtle,
+                width: 1.5,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            child: isCancelling
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.error,
+                    ),
+                  )
+                : const Text(
+                    'Cancel Order',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+          ),
+        ),
+        if (!canCancel) ...[
+          const SizedBox(height: 4),
+          Text(
+            'This order is already ${order.status.name} and can no longer be cancelled.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.error,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _OrderSummaryCard extends StatelessWidget {
   final Order order;
 
@@ -319,25 +476,7 @@ class _OrderSummaryCard extends StatelessWidget {
                   ),
                 ],
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.base,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceContainer,
-                  borderRadius: BorderRadius.circular(100),
-                ),
-                child: const Text(
-                  'In Progress',
-                  style: TextStyle(
-                    fontSize: 12,
-                    letterSpacing: 0.6,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.statusPending,
-                  ),
-                ),
-              ),
+              OrderStatusBadge(status: order.status),
             ],
           ),
           const Divider(color: AppColors.borderSubtle, height: AppSpacing.lg),

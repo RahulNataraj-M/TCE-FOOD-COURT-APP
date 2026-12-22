@@ -14,6 +14,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   bool _isSigningIn = false;
+  bool _obscurePassword = true;
   AppRole _selectedRole = AppRole.student;
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -90,6 +91,67 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _forgotPassword() async {
+    if (_isSigningIn) return;
+    final resetController = TextEditingController(
+      text: _emailController.text.trim(),
+    );
+    final email = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset password'),
+        content: TextField(
+          controller: resetController,
+          keyboardType: TextInputType.emailAddress,
+          autocorrect: false,
+          decoration: const InputDecoration(
+            labelText: 'Email',
+            hintText: 'you@student.tce.edu',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(ctx).pop(resetController.text.trim()),
+            child: const Text('Send link'),
+          ),
+        ],
+      ),
+    );
+    resetController.dispose();
+    if (!mounted || email == null || email.isEmpty) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    final authService = AppScope.of(context).authService;
+    try {
+      await authService.sendPasswordResetEmail(email);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Password reset email sent to $email.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } on AuthFailure catch (failure) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(failure.message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } on Object {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Could not send reset email. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   Future<void> _createAccount() async {
     if (_isSigningIn) return;
     final details = await showDialog<_RegistrationDetails>(
@@ -126,111 +188,204 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.surface,
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.marginMobile),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(AppSpacing.xl),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.borderSubtle),
-              boxShadow: const [
-                BoxShadow(
-                  color: Colors.black12,
-                  blurRadius: 8,
-                  offset: Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                const _LoginHeader(),
-                const SizedBox(height: AppSpacing.xl),
-                SegmentedButton<AppRole>(
-                  segments: const [
-                    ButtonSegment(
-                      value: AppRole.student,
-                      label: Text('Student'),
-                      icon: Icon(Icons.school, size: 18),
-                    ),
-                    ButtonSegment(
-                      value: AppRole.staff,
-                      label: Text('Staff'),
-                      icon: Icon(Icons.restaurant, size: 18),
-                    ),
-                    ButtonSegment(
-                      value: AppRole.admin,
-                      label: Text('Admin'),
-                      icon: Icon(Icons.admin_panel_settings, size: 18),
-                    ),
-                  ],
-                  selected: {_selectedRole},
-                  onSelectionChanged: (selection) {
-                    setState(() => _selectedRole = selection.first);
-                  },
-                  showSelectedIcon: false,
-                ),
-                const SizedBox(height: AppSpacing.xl),
-                _LoginMessage(role: _selectedRole),
-                const SizedBox(height: AppSpacing.xl),
-                TextField(
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  autocorrect: false,
-                  enabled: !_isSigningIn,
-                  decoration: InputDecoration(
-                    labelText: 'Email',
-                    hintText: _selectedRole == AppRole.student
-                        ? 'you@student.tce.edu'
-                        : 'you@tce.edu',
-                    prefixIcon: const Icon(Icons.email_outlined),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                TextField(
-                  controller: _passwordController,
-                  obscureText: true,
-                  enabled: !_isSigningIn,
-                  onSubmitted: (_) => _signInWithEmailPassword(),
-                  decoration: const InputDecoration(
-                    labelText: 'Password',
-                    prefixIcon: Icon(Icons.lock_outline),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                SizedBox(
+      body: LayoutBuilder(
+        builder: (context, viewportConstraints) {
+          final isCompact = viewportConstraints.maxWidth < 400;
+          final outerPadding = isCompact ? AppSpacing.sm : AppSpacing.marginMobile;
+          final cardPadding = isCompact ? AppSpacing.md : AppSpacing.xl;
+
+          return Center(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.all(outerPadding),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Container(
                   width: double.infinity,
-                  height: 48,
-                  child: OutlinedButton(
-                    onPressed: _isSigningIn ? null : _signInWithEmailPassword,
-                    child: Text(_selectedRole == AppRole.student
-                        ? 'Sign in with email'
-                        : 'Sign in'),
+                  padding: EdgeInsets.all(cardPadding),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.borderSubtle),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black12,
+                        blurRadius: 8,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, cardConstraints) {
+                      final showSegmentIcons = cardConstraints.maxWidth >= 340;
+                      return Column(
+                        children: [
+                          const _LoginHeader(),
+                          const SizedBox(height: AppSpacing.xl),
+                          SegmentedButton<AppRole>(
+                            segments: [
+                              ButtonSegment(
+                                value: AppRole.student,
+                                label: const FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    'Student',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                  ),
+                                ),
+                                icon: showSegmentIcons
+                                    ? const Icon(Icons.school, size: 18)
+                                    : null,
+                              ),
+                              ButtonSegment(
+                                value: AppRole.staff,
+                                label: const FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    'Staff',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                  ),
+                                ),
+                                icon: showSegmentIcons
+                                    ? const Icon(Icons.restaurant, size: 18)
+                                    : null,
+                              ),
+                              ButtonSegment(
+                                value: AppRole.admin,
+                                label: const FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    'Admin',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                  ),
+                                ),
+                                icon: showSegmentIcons
+                                    ? const Icon(
+                                        Icons.admin_panel_settings,
+                                        size: 18,
+                                      )
+                                    : null,
+                              ),
+                            ],
+                            selected: {_selectedRole},
+                            onSelectionChanged: (selection) {
+                              setState(() => _selectedRole = selection.first);
+                            },
+                            showSelectedIcon: false,
+                          ),
+                          const SizedBox(height: AppSpacing.xl),
+                          _LoginMessage(role: _selectedRole),
+                          const SizedBox(height: AppSpacing.xl),
+                          TextField(
+                            controller: _emailController,
+                            keyboardType: TextInputType.emailAddress,
+                            autocorrect: false,
+                            enabled: !_isSigningIn,
+                            decoration: InputDecoration(
+                              labelText: 'Email',
+                              hintText: _selectedRole == AppRole.student
+                                  ? 'you@student.tce.edu'
+                                  : 'you@tce.edu',
+                              prefixIcon: const Icon(Icons.email_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          TextField(
+                            controller: _passwordController,
+                            obscureText: _obscurePassword,
+                            enabled: !_isSigningIn,
+                            onSubmitted: (_) => _signInWithEmailPassword(),
+                            decoration: InputDecoration(
+                              labelText: 'Password',
+                              prefixIcon: const Icon(Icons.lock_outline),
+                              suffixIcon: IconButton(
+                                tooltip: _obscurePassword
+                                    ? 'Show password'
+                                    : 'Hide password',
+                                onPressed: () => setState(
+                                  () => _obscurePassword = !_obscurePassword,
+                                ),
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: _isSigningIn ? null : _forgotPassword,
+                              child: const Text('Forgot password?'),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: OutlinedButton(
+                              onPressed:
+                                  _isSigningIn ? null : _signInWithEmailPassword,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: _isSigningIn
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : Text(
+                                        _selectedRole == AppRole.student
+                                            ? 'Sign in with email'
+                                            : 'Sign in',
+                                        maxLines: 1,
+                                        softWrap: false,
+                                      ),
+                              ),
+                            ),
+                          ),
+                          if (_selectedRole == AppRole.student) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 48,
+                              child: OutlinedButton(
+                                onPressed:
+                                    _isSigningIn ? null : _createAccount,
+                                child: const FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    'New user? Create an account',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            const _OrDivider(),
+                            const SizedBox(height: AppSpacing.md),
+                            _GoogleButton(
+                              isBusy: _isSigningIn,
+                              onTap: _signInWithGoogle,
+                            ),
+                          ],
+                          const SizedBox(height: AppSpacing.xl),
+                          _LoginFooter(role: _selectedRole),
+                        ],
+                      );
+                    },
                   ),
                 ),
-                if (_selectedRole == AppRole.student) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: OutlinedButton(
-                      onPressed: _isSigningIn ? null : _createAccount,
-                      child: const Text('New user? Create an account'),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  const _OrDivider(),
-                  const SizedBox(height: AppSpacing.md),
-                  _GoogleButton(isBusy: _isSigningIn, onTap: _signInWithGoogle),
-                ],
-                const SizedBox(height: AppSpacing.xl),
-                _LoginFooter(role: _selectedRole),
-              ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -496,29 +651,40 @@ class _GoogleButton extends StatelessWidget {
     return SizedBox(
       width: double.infinity,
       height: 52,
-      child: FilledButton.icon(
+      child: FilledButton(
         onPressed: isBusy ? null : onTap,
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.primaryContainer,
           foregroundColor: AppColors.onPrimary,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
-        icon: isBusy
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: AppColors.onPrimary,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              isBusy
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.onPrimary,
+                      ),
+                    )
+                  : const Icon(Icons.login, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                isBusy ? 'Signing in...' : 'Continue with Google',
+                maxLines: 1,
+                softWrap: false,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.6,
                 ),
-              )
-            : const Icon(Icons.login, size: 20),
-        label: Text(
-          isBusy ? 'Signing in...' : 'Continue with Google',
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.6,
+              ),
+            ],
           ),
         ),
       ),

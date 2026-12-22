@@ -77,6 +77,10 @@ class _MenuScreenState extends State<MenuScreen> {
                                 _SearchBar(
                                   controller: _searchController,
                                   onChanged: (v) => setState(() => _query = v),
+                                  onClear: () {
+                                    _searchController.clear();
+                                    setState(() => _query = '');
+                                  },
                                 ),
                                 const SizedBox(
                                   height: AppSpacing.marginMobile,
@@ -266,8 +270,13 @@ class _MenuHeader extends StatelessWidget {
 class _SearchBar extends StatelessWidget {
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
 
-  const _SearchBar({required this.controller, required this.onChanged});
+  const _SearchBar({
+    required this.controller,
+    required this.onChanged,
+    required this.onClear,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -309,6 +318,17 @@ class _SearchBar extends StatelessWidget {
               ),
             ),
           ),
+          if (controller.text.isNotEmpty)
+            IconButton(
+              onPressed: onClear,
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Clear search',
+              icon: const Icon(
+                Icons.close,
+                size: 18,
+                color: AppColors.secondary,
+              ),
+            ),
         ],
       ),
     );
@@ -440,7 +460,12 @@ class _MenuFoodCardState extends State<_MenuFoodCard> {
                   listenable: cart,
                   builder: (context, _) {
                     final inCart = cart.items
-                        .where((c) => c.item.name == widget.item.name)
+                        .where(
+                          (c) => (c.item.docId != null &&
+                                  widget.item.docId != null)
+                              ? c.item.docId == widget.item.docId
+                              : c.item.name == widget.item.name,
+                        )
                         .firstOrNull;
                     return Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -510,8 +535,15 @@ class _QuantityControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cart = CartController.instance;
-    final count =
-        cart.items.where((c) => c.item.name == item.name).firstOrNull?.quantity ?? 0;
+    final count = cart.items
+            .where(
+              (c) => (c.item.docId != null && item.docId != null)
+                  ? c.item.docId == item.docId
+                  : c.item.name == item.name,
+            )
+            .firstOrNull
+            ?.quantity ??
+        0;
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surfaceContainer,

@@ -183,7 +183,21 @@ class _AdminMenuScreenState extends State<AdminMenuScreen> {
                           ],
                         ),
                       )
-                    : RefreshIndicator(
+                    : _items.isEmpty
+                        ? const Center(
+                            child: Padding(
+                              padding: EdgeInsets.all(AppSpacing.xl),
+                              child: Text(
+                                'No menu items yet. Tap "Add Item" to create one.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: AppColors.secondary,
+                                ),
+                              ),
+                            ),
+                          )
+                        : RefreshIndicator(
                         onRefresh: () async => _subscribe(),
                         child: ListView(
                           padding: const EdgeInsets.all(

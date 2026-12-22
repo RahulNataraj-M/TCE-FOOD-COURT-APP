@@ -61,28 +61,56 @@ class _ContactScreenState extends State<ContactScreen> {
   }
 
   Future<void> _reportProblem(String category) async {
+    final services = AppScope.of(context);
+    final activeOrders = services.ordersController.activeOrders;
+    String? selectedOrderId =
+        activeOrders.isNotEmpty ? activeOrders.first.id : null;
     final detailsController = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Report: $category'),
-        content: TextField(
-          controller: detailsController,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            hintText: 'Describe the issue (optional)...',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Report: $category'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (activeOrders.length > 1) ...[
+                DropdownButtonFormField<String>(
+                  initialValue: selectedOrderId,
+                  decoration: const InputDecoration(
+                    labelText: 'Related order',
+                  ),
+                  items: [
+                    for (final order in activeOrders)
+                      DropdownMenuItem(
+                        value: order.id,
+                        child: Text('${order.id} (₹${order.total})'),
+                      ),
+                  ],
+                  onChanged: (v) => setDialogState(() => selectedOrderId = v),
+                ),
+                const SizedBox(height: 12),
+              ],
+              TextField(
+                controller: detailsController,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  hintText: 'Describe the issue (optional)...',
+                ),
+              ),
+            ],
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Submit Report'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Submit Report'),
-          ),
-        ],
       ),
     );
     final details = detailsController.text;
@@ -90,14 +118,12 @@ class _ContactScreenState extends State<ContactScreen> {
     if (confirmed != true || !mounted) return;
 
     final messenger = ScaffoldMessenger.of(context);
-    final services = AppScope.of(context);
-    final activeOrder = services.ordersController.activeOrder;
 
     try {
       await services.supportRepository.submitIssue(
         category: category,
         description: details,
-        orderDisplayId: activeOrder?.id,
+        orderDisplayId: selectedOrderId,
       );
       if (!mounted) return;
       messenger.showSnackBar(

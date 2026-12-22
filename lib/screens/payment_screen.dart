@@ -26,11 +26,20 @@ class _PaymentScreenState extends State<PaymentScreen> {
   /// order that was not stored.
   Future<void> _pay() async {
     if (_isPlacingOrder) return;
+    final cart = CartController.instance;
+    if (cart.items.isEmpty || cart.total <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Your cart is empty. Add items before paying.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     setState(() => _isPlacingOrder = true);
 
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
-    final cart = CartController.instance;
     final ordersController = AppScope.of(context).ordersController;
 
     try {
@@ -182,7 +191,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
 child: SizedBox(
               height: 48,
               child: FilledButton(
-                onPressed: _isPlacingOrder ? null : _pay,
+                onPressed: _isPlacingOrder || cart.items.isEmpty || cart.total <= 0
+                    ? null
+                    : _pay,
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.primaryContainer,
                   foregroundColor: AppColors.onPrimary,

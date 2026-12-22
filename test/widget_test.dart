@@ -166,7 +166,7 @@ void main() {
     expect(find.text('₹150'), findsWidgets);
 
     // Proceed to payment
-    await tester.tap(find.text('Proceed to Payment'));
+    await tester.tap(find.textContaining('Proceed to Payment'));
     await tester.pumpAndSettle();
 
     expect(find.text('Payment Methods'), findsOneWidget);
@@ -220,7 +220,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('View Cart'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Proceed to Payment'));
+    await tester.tap(find.textContaining('Proceed to Payment'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pay ₹150'));
     await tester.pumpAndSettle();
@@ -368,7 +368,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('View Cart'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Proceed to Payment'));
+    await tester.tap(find.textContaining('Proceed to Payment'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pay ₹150'));
     await tester.pumpAndSettle();
@@ -417,7 +417,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('View Cart'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Proceed to Payment'));
+    await tester.tap(find.textContaining('Proceed to Payment'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pay ₹150'));
     await tester.pumpAndSettle();
@@ -581,7 +581,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('View Cart'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Proceed to Payment'));
+    await tester.tap(find.textContaining('Proceed to Payment'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pay ₹150'));
     await tester.pumpAndSettle();
@@ -643,5 +643,161 @@ void main() {
       feedbackDocs.docs.single.data()['message'],
       'Great biriyani and fast service!',
     );
+  });
+
+  testWidgets(
+    'Cancel Order from Home shows both active orders and cancels the previous one',
+    (tester) async {
+      final firestore = FakeFirebaseFirestore();
+      final test = buildTestServices(firestore: firestore);
+      await tester.pumpWidget(TceFoodCourtApp(services: test.services));
+      await tester.ensureVisible(find.text('Continue with Google'));
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+
+      // Seed two active orders (older first, newer second) for the signed-in student.
+      final olderRef = await firestore.collection('orders').add({
+        'displayId': '#TCE1001',
+        'total': 150,
+        'status': 'placed',
+        'placedAt': DateTime(2026, 12, 22, 12, 0),
+        'userId': 'test-uid-1',
+        'items': [
+          {'name': 'Chicken Biriyani', 'quantity': 1, 'unitPrice': 150},
+        ],
+      });
+      final newerRef = await firestore.collection('orders').add({
+        'displayId': '#TCE1002',
+        'total': 70,
+        'status': 'placed',
+        'placedAt': DateTime(2026, 12, 22, 12, 5),
+        'userId': 'test-uid-1',
+        'items': [
+          {'name': 'Dosa', 'quantity': 1, 'unitPrice': 70},
+        ],
+      });
+      await tester.pumpAndSettle();
+
+      // Open Cancel Order directly from Home quick actions.
+      await tester.scrollUntilVisible(
+        find.text('Cancel Order'),
+        200,
+        scrollable: find.byType(widgets.Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel Order'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CancelOrderScreen), findsOneWidget);
+      expect(find.text('#TCE1001'), findsOneWidget);
+      expect(find.text('#TCE1002'), findsOneWidget);
+
+      // List is newest-first (#TCE1002 at index 0, #TCE1001 at index 1).
+      final cancelButtons = find.descendant(
+        of: find.byType(CancelOrderScreen),
+        matching: find.widgetWithText(OutlinedButton, 'Cancel Order'),
+      );
+      expect(cancelButtons, findsNWidgets(2));
+      await tester.ensureVisible(cancelButtons.at(1));
+      await tester.pumpAndSettle();
+      await tester.tap(cancelButtons.at(1));
+      await tester.pumpAndSettle();
+
+      // Confirm cancellation in the dialog.
+      expect(find.text('Cancel #TCE1001?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Cancel Order'));
+      await tester.pumpAndSettle();
+
+      // Previous order is cancelled, newer order remains active and visible.
+      expect(
+        (await olderRef.get()).data()?['status'],
+        'cancelled',
+      );
+      expect(
+        (await newerRef.get()).data()?['status'],
+        'placed',
+      );
+      expect(find.text('#TCE1002'), findsOneWidget);
+      expect(test.services.ordersController.activeOrders, hasLength(1));
+      expect(test.services.ordersController.activeOrders.single.id, '#TCE1002');
+    },
+  );
+
+  testWidgets(
+    'Replace Order from Home shows both active orders and replaces the previous one',
+    (tester) async {
+      final firestore = FakeFirebaseFirestore();
+      final test = buildTestServices(firestore: firestore);
+      await tester.pumpWidget(TceFoodCourtApp(services: test.services));
+      await tester.ensureVisible(find.text('Continue with Google'));
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+
+      final olderRef = await firestore.collection('orders').add({
+        'displayId': '#TCE2001',
+        'total': 150,
+        'status': 'placed',
+        'placedAt': DateTime(2026, 12, 22, 12, 0),
+        'userId': 'test-uid-1',
+        'items': [
+          {'name': 'Chicken Biriyani', 'quantity': 1, 'unitPrice': 150},
+        ],
+      });
+      final newerRef = await firestore.collection('orders').add({
+        'displayId': '#TCE2002',
+        'total': 70,
+        'status': 'placed',
+        'placedAt': DateTime(2026, 12, 22, 12, 5),
+        'userId': 'test-uid-1',
+        'items': [
+          {'name': 'Dosa', 'quantity': 1, 'unitPrice': 70},
+        ],
+      });
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Replace Order'),
+        200,
+        scrollable: find.byType(widgets.Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Replace Order'));
+      await tester.pumpAndSettle();
+
+      // Both active orders are shown; select the previous one (#TCE2001).
+      expect(find.text('#TCE2001'), findsOneWidget);
+      expect(find.text('#TCE2002'), findsOneWidget);
+      await tester.tap(find.text('#TCE2001'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.widgetWithText(FilledButton, 'Replace').first,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Replace').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Replace Order'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Payment Successful'), findsOneWidget);
+      expect((await olderRef.get()).data()?['status'], 'cancelled');
+      expect((await newerRef.get()).data()?['status'], 'placed');
+    },
+  );
+
+  testWidgets('Login screen does not overflow on narrow viewports', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.devicePixelRatio = 1.0;
+
+    final test = buildTestServices();
+    await tester.pumpWidget(TceFoodCourtApp(services: test.services));
+
+    for (final width in [156.0, 280.0, 320.0, 390.0]) {
+      tester.view.physicalSize = Size(width, 800);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'overflow at width $width');
+    }
   });
 }

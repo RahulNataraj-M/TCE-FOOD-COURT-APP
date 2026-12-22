@@ -26,6 +26,7 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
   bool _showHistory = false;
   OrderStatus? _statusFilter;
   String _search = '';
+  final _searchController = TextEditingController();
   bool _didSubscribe = false;
   StreamSubscription<List<Order>>? _subscription;
 
@@ -119,6 +120,7 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _subscription?.cancel();
     super.dispose();
   }
@@ -126,6 +128,7 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredOrders;
+    final hasSearch = _search.trim().isNotEmpty;
     return Scaffold(
       backgroundColor: AppColors.surfaceGray,
       body: Column(
@@ -133,8 +136,13 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
           _StaffHeader(
             orderCount: _orders.where((o) => o.isActive).length,
             selectedFilter: _statusFilter,
+            searchController: _searchController,
             onFilterChanged: (status) => setState(() => _statusFilter = status),
             onSearchChanged: (v) => setState(() => _search = v),
+            onClearSearch: () {
+              _searchController.clear();
+              setState(() => _search = '');
+            },
           ),
           Expanded(
             child: _isLoading
@@ -143,7 +151,8 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
                     ? _ErrorView(error: _error!, onRetry: _subscribe)
                     : _OrderQueue(
                         orders: filtered,
-                        showHistory: _showHistory || _statusFilter != null,
+                        showHistory:
+                            _showHistory || _statusFilter != null || hasSearch,
                         onToggleHistory: () =>
                             setState(() => _showHistory = !_showHistory),
                         onUpdateStatus: _updateStatus,
@@ -158,14 +167,18 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
 class _StaffHeader extends StatelessWidget {
   final int orderCount;
   final OrderStatus? selectedFilter;
+  final TextEditingController searchController;
   final ValueChanged<OrderStatus?> onFilterChanged;
   final ValueChanged<String> onSearchChanged;
+  final VoidCallback onClearSearch;
 
   const _StaffHeader({
     required this.orderCount,
     required this.selectedFilter,
+    required this.searchController,
     required this.onFilterChanged,
     required this.onSearchChanged,
+    required this.onClearSearch,
   });
 
   @override
@@ -217,10 +230,18 @@ class _StaffHeader extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.sm),
             TextField(
+              controller: searchController,
               onChanged: onSearchChanged,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: 'Search by order #, PIN, or email...',
-                prefixIcon: Icon(Icons.search),
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: searchController.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        onPressed: onClearSearch,
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
                 isDense: true,
               ),
             ),
@@ -231,7 +252,7 @@ class _StaffHeader extends StatelessWidget {
                 scrollDirection: Axis.horizontal,
                 children: [
                   _FilterChip(
-                    label: 'All Active',
+                    label: 'All',
                     selected: selectedFilter == null,
                     onTap: () => onFilterChanged(null),
                   ),
@@ -467,7 +488,13 @@ class _StaffOrderCard extends StatelessWidget {
           if (order.userEmail != null) ...[
             const SizedBox(height: 2),
             Text(
-              order.userEmail!,
+              '${order.userEmail!} · ${_formatStaffTime(order.placedAt)}',
+              style: const TextStyle(fontSize: 12, color: AppColors.secondary),
+            ),
+          ] else ...[
+            const SizedBox(height: 2),
+            Text(
+              _formatStaffTime(order.placedAt),
               style: const TextStyle(fontSize: 12, color: AppColors.secondary),
             ),
           ],
@@ -651,4 +678,12 @@ class _ErrorView extends StatelessWidget {
       ),
     );
   }
+}
+
+String _formatStaffTime(DateTime date) {
+  final local = date.toLocal();
+  final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+  final minute = local.minute.toString().padLeft(2, '0');
+  final period = local.hour < 12 ? 'AM' : 'PM';
+  return '$hour:$minute $period';
 }

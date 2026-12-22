@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../controllers/orders_controller.dart';
 import '../models/menu_item.dart';
 import '../models/order.dart';
 import '../services/app_scope.dart';
@@ -21,6 +22,7 @@ class ReplaceOrderScreen extends StatefulWidget {
 
 class _ReplaceOrderScreenState extends State<ReplaceOrderScreen> {
   bool _isReplacing = false;
+  String? _selectedOrderKey;
 
   Future<void> _replaceWith(Order currentOrder, MenuItem replacement) async {
     if (_isReplacing) return;
@@ -108,18 +110,40 @@ class _ReplaceOrderScreenState extends State<ReplaceOrderScreen> {
             child: ListenableBuilder(
               listenable: Listenable.merge([ordersController, menuController]),
               builder: (context, _) {
-                final currentOrder = widget.order ?? ordersController.activeOrder;
+                final explicitOrder = widget.order;
+                final activeOrders = ordersController.activeOrders;
+
+                Order? currentOrder;
+                final showPicker =
+                    explicitOrder == null && activeOrders.length > 1;
+                if (explicitOrder != null) {
+                  currentOrder =
+                      ordersController.findOrder(explicitOrder) ?? explicitOrder;
+                } else if (activeOrders.isNotEmpty) {
+                  final selectedKey = _selectedOrderKey;
+                  currentOrder = activeOrders.firstWhere(
+                    (o) => OrdersController.orderKey(o) == selectedKey,
+                    orElse: () => activeOrders.firstWhere(
+                      (o) => o.status == OrderStatus.placed,
+                      orElse: () => activeOrders.first,
+                    ),
+                  );
+                }
+
                 if (currentOrder == null || !currentOrder.isActive) {
                   return const _EmptyReplaceState(
                     title: 'No active order to replace',
                     subtitle: 'Place an order first before requesting a replacement.',
                   );
                 }
-                if (currentOrder.status != OrderStatus.placed) {
+
+                final targetOrder = currentOrder;
+
+                if (!showPicker && targetOrder.status != OrderStatus.placed) {
                   return _EmptyReplaceState(
                     title: 'Order cannot be replaced',
                     subtitle:
-                        'Order ${currentOrder.id} is already ${currentOrder.status.name}. Only orders in Placed status can be replaced.',
+                        'Order ${targetOrder.id} is already ${targetOrder.status.name}. Only orders in Placed status can be replaced.',
                   );
                 }
 
@@ -130,22 +154,63 @@ class _ReplaceOrderScreenState extends State<ReplaceOrderScreen> {
                 return ListView(
                   padding: const EdgeInsets.all(AppSpacing.marginMobile),
                   children: [
-                    const _SectionLabel('Current Order'),
-                    const SizedBox(height: AppSpacing.xs),
-                    _CurrentOrderCard(order: currentOrder),
-                    const SizedBox(height: AppSpacing.lg),
-                    const _SectionLabel('Replace with'),
-                    const SizedBox(height: AppSpacing.sm),
-                    for (final item in replacements)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                        child: _ReplacementCard(
-                          currentTotal: currentOrder.total,
-                          item: item,
-                          isBusy: _isReplacing,
-                          onReplace: () => _replaceWith(currentOrder, item),
-                        ),
+                    if (showPicker) ...[
+                      _SectionLabel(
+                        'Select Order to Replace (${activeOrders.length})',
                       ),
+                      const SizedBox(height: AppSpacing.xs),
+                      for (final order in activeOrders)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                          child: _CurrentOrderCard(
+                            order: order,
+                            selectable: true,
+                            selected:
+                                OrdersController.orderKey(order) ==
+                                OrdersController.orderKey(targetOrder),
+                            onTap: () => setState(
+                              () => _selectedOrderKey =
+                                  OrdersController.orderKey(order),
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: AppSpacing.md),
+                    ] else ...[
+                      const _SectionLabel('Current Order'),
+                      const SizedBox(height: AppSpacing.xs),
+                      _CurrentOrderCard(order: targetOrder),
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+                    if (targetOrder.status != OrderStatus.placed)
+                      Container(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceContainerLowest,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.borderSubtle),
+                        ),
+                        child: Text(
+                          'Order ${targetOrder.id} is already ${targetOrder.status.name} and can no longer be replaced. Select a Placed order above.',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: AppColors.error,
+                          ),
+                        ),
+                      )
+                    else ...[
+                      const _SectionLabel('Replace with'),
+                      const SizedBox(height: AppSpacing.sm),
+                      for (final item in replacements)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                          child: _ReplacementCard(
+                            currentTotal: targetOrder.total,
+                            item: item,
+                            isBusy: _isReplacing,
+                            onReplace: () => _replaceWith(targetOrder, item),
+                          ),
+                        ),
+                    ],
                   ],
                 );
               },
@@ -257,51 +322,78 @@ class _SectionLabel extends StatelessWidget {
 
 class _CurrentOrderCard extends StatelessWidget {
   final Order order;
+  final bool selectable;
+  final bool selected;
+  final VoidCallback? onTap;
 
-  const _CurrentOrderCard({required this.order});
+  const _CurrentOrderCard({
+    required this.order,
+    this.selectable = false,
+    this.selected = false,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final summary =
         order.items.map((i) => '${i.name} × ${i.quantity}').join(', ');
-    return Container(
+    final card = Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
         color: AppColors.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.borderSubtle),
+        border: Border.all(
+          color: selected ? AppColors.primary : AppColors.borderSubtle,
+          width: selected ? 2 : 1,
+        ),
         boxShadow: const [
           BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2)),
         ],
       ),
       child: Row(
         children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainer,
-              borderRadius: BorderRadius.circular(8),
+          if (selectable) ...[
+            Icon(
+              selected ? Icons.radio_button_checked : Icons.radio_button_off,
+              color: selected ? AppColors.primary : AppColors.secondary,
             ),
-            child: const Icon(
-              Icons.receipt_long,
-              color: AppColors.primary,
+            const SizedBox(width: AppSpacing.sm),
+          ] else ...[
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceContainer,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(
+                Icons.receipt_long,
+                color: AppColors.primary,
+              ),
             ),
-          ),
-          const SizedBox(width: AppSpacing.md),
+            const SizedBox(width: AppSpacing.md),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  order.id,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.secondary,
-                  ),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      order.id,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.secondary,
+                      ),
+                    ),
+                    OrderStatusBadge(status: order.status),
+                  ],
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Text(
                   summary,
                   style: const TextStyle(
@@ -313,6 +405,7 @@ class _CurrentOrderCard extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(width: AppSpacing.xs),
           Text(
             '₹${order.total}',
             style: const TextStyle(
@@ -324,6 +417,8 @@ class _CurrentOrderCard extends StatelessWidget {
         ],
       ),
     );
+    if (!selectable || onTap == null) return card;
+    return GestureDetector(onTap: onTap, child: card);
   }
 }
 

@@ -11,8 +11,9 @@ class FirebaseErrors {
 
   /// Describes any error thrown by a Firebase call.
   static String describe(Object error) {
-    if (error is FirebaseException) return _describeFirestore(error);
+    // Check FirebaseAuthException first because it extends FirebaseException.
     if (error is FirebaseAuthException) return _describeAuth(error);
+    if (error is FirebaseException) return _describeFirestore(error);
     return 'Something went wrong. Please try again.';
   }
 

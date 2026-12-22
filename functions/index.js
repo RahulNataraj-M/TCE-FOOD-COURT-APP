@@ -18,13 +18,26 @@ const ALLOWED_STUDENT_DOMAIN = '@student.tce.edu';
  * (requires Firebase Auth with Identity Platform enabled).
  * Staff and admin accounts provisioned via Admin SDK bypass this gate.
  */
-exports.enforceStudentEmailDomain = beforeUserCreated((event) => {
+exports.enforceStudentEmailDomain = beforeUserCreated(async (event) => {
   const email = (event.data?.email || '').trim().toLowerCase();
   if (!email.endsWith(ALLOWED_STUDENT_DOMAIN)) {
     throw new HttpsError(
       'permission-denied',
       `Only ${ALLOWED_STUDENT_DOMAIN} accounts can self-register.`,
     );
+  }
+
+  // Defense-in-depth: prevent creating a second Auth account for an email that
+  // already exists under another provider (e.g. Google vs Email/Password).
+  try {
+    await admin.auth().getUserByEmail(email);
+    throw new HttpsError(
+      'already-exists',
+      'An account already exists for this email. Sign in with your existing method.',
+    );
+  } catch (error) {
+    if (error instanceof HttpsError) throw error;
+    if (error?.code !== 'auth/user-not-found') throw error;
   }
 });
 

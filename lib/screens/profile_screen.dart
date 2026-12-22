@@ -432,9 +432,9 @@ class _LogoutButton extends StatelessWidget {
   Future<void> _signOut(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
-    CartController.instance.clear();
     try {
       await authService.signOut();
+      CartController.instance.clear();
       // The AuthGate renders the login screen for a signed-out session, but it
       // is the first route, so return to it from any pushed route.
       navigator.popUntil((route) => route.isFirst);

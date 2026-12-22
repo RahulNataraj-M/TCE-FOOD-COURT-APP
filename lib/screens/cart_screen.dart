@@ -142,17 +142,7 @@ class _CartHeader extends StatelessWidget {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: IconButton(
-              onPressed: () {},
-              icon: const Icon(
-                Icons.shopping_cart,
-                color: AppColors.primary,
-                fill: 1,
-              ),
-            ),
-          ),
+          const SizedBox(width: 48),
         ],
       ),
     );
@@ -405,19 +395,19 @@ class _PayBar extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        'Proceed to Payment',
-                        style: TextStyle(
+                        'Proceed to Payment · ₹$total',
+                        style: const TextStyle(
                           fontSize: 12,
                           letterSpacing: 0.6,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      SizedBox(width: AppSpacing.xs),
-                      Icon(Icons.arrow_forward, size: 18),
+                      const SizedBox(width: AppSpacing.xs),
+                      const Icon(Icons.arrow_forward, size: 18),
                     ],
                   ),
                 ),

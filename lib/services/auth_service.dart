@@ -67,6 +67,9 @@ abstract class AuthService {
 
   Future<void> signOut();
 
+  /// Sends a password reset email to [email].
+  Future<void> sendPasswordResetEmail(String email) async {}
+
   /// Returns the signed-in user's role from `users/{uid}`.
   ///
   /// Defaults to [AppRole.student] when no document exists so existing
@@ -110,14 +113,17 @@ class FirebaseAuthService implements AuthService {
     if (_isInitialized) return;
     try {
       await _googleSignIn.initialize(
-        clientId: AppConfig.webGoogleClientId.isEmpty
+        serverClientId: AppConfig.webGoogleClientId.isEmpty
             ? null
             : AppConfig.webGoogleClientId,
       );
+    } on GoogleSignInException catch (error) {
+      _initializationFailure = _mapGoogleError(error);
     } on Object {
       _initializationFailure = const AuthFailure(
         AuthFailureReason.misconfigured,
-        'Google sign-in is not configured for this web app yet.',
+        'Google sign-in is not configured for this app yet. Check Firebase '
+        'Authentication settings and google-services.json.',
       );
     } finally {
       _isInitialized = true;
@@ -153,9 +159,12 @@ class FirebaseAuthService implements AuthService {
 
     if (kIsWeb) {
       try {
-        final credentialResult = await _auth.signInWithPopup(
-          GoogleAuthProvider(),
-        );
+        final provider = GoogleAuthProvider()
+          ..setCustomParameters({
+            'hd': AppConfig.allowedEmailDomain,
+            'prompt': 'select_account',
+          });
+        final credentialResult = await _auth.signInWithPopup(provider);
         final user = credentialResult.user;
         if (user == null) {
           throw const AuthFailure(
@@ -170,6 +179,7 @@ class FirebaseAuthService implements AuthService {
             'Only @student.tce.edu accounts can sign in.',
           );
         }
+        await _ensureUserProfile(user);
         return user;
       } on FirebaseAuthException catch (error) {
         throw _mapFirebaseAuthError(error);
@@ -184,9 +194,16 @@ class FirebaseAuthService implements AuthService {
     }
 
     try {
-      final credential = GoogleAuthProvider.credential(
-        idToken: account.authentication.idToken,
-      );
+      final idToken = account.authentication.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        throw const AuthFailure(
+          AuthFailureReason.misconfigured,
+          'Google sign-in did not return a token. Add your Android SHA-1 and '
+          'enable Google Sign-In in Firebase Console, then update '
+          'google-services.json.',
+        );
+      }
+      final credential = GoogleAuthProvider.credential(idToken: idToken);
       final credentialResult = await _auth.signInWithCredential(credential);
       final user = credentialResult.user;
       if (user == null) {
@@ -197,14 +214,53 @@ class FirebaseAuthService implements AuthService {
       }
       if (!AuthService.isAllowedEmail(user.email)) {
         await _auth.signOut();
+        await _safeGoogleSignOut();
         throw const AuthFailure(
           AuthFailureReason.unauthorizedDomain,
           'Only @student.tce.edu accounts can sign in.',
         );
       }
+      await _ensureUserProfile(user);
       return user;
     } on FirebaseAuthException catch (error) {
       throw _mapFirebaseAuthError(error);
+    }
+  }
+
+  /// Creates a `users/{uid}` profile on first Google sign-in without
+  /// overwriting an existing account's role.
+  Future<void> _ensureUserProfile(User user) async {
+    final email = user.email?.trim().toLowerCase();
+    if (email == null || email.isEmpty) return;
+    final ref = _firestore.collection(AppConfig.usersCollection).doc(user.uid);
+    try {
+      final snap = await ref.get();
+      if (snap.exists) return;
+      final parts = (user.displayName ?? '')
+          .trim()
+          .split(RegExp(r'\s+'))
+          .where((p) => p.isNotEmpty)
+          .toList();
+      final firstName = parts.isNotEmpty ? parts.first : '';
+      final lastName = parts.length > 1 ? parts.sublist(1).join(' ') : '';
+      await ref.set({
+        'email': email,
+        'firstName': firstName,
+        'lastName': lastName,
+        'phoneNumber': user.phoneNumber ?? '',
+        'role': AppRole.student.wireName,
+      });
+    } on Object {
+      // Best-effort profile creation; role defaults to student if offline.
+    }
+  }
+
+  Future<void> _safeGoogleSignOut() async {
+    if (kIsWeb || !_isInitialized) return;
+    try {
+      await _googleSignIn.signOut();
+    } on Object {
+      // Ignore Google sign-out errors when Firebase session is already cleared.
     }
   }
 
@@ -317,14 +373,25 @@ class FirebaseAuthService implements AuthService {
   }
 
   @override
+  Future<void> sendPasswordResetEmail(String email) async {
+    final normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail.isEmpty || !normalizedEmail.contains('@')) {
+      throw const AuthFailure(
+        AuthFailureReason.unknown,
+        'Enter a valid email address.',
+      );
+    }
+    try {
+      await _auth.sendPasswordResetEmail(email: normalizedEmail);
+    } on FirebaseAuthException catch (error) {
+      throw _mapEmailPasswordError(error);
+    }
+  }
+
+  @override
   Future<void> signOut() async {
     await _auth.signOut();
-    if (kIsWeb) return;
-    try {
-      await _googleSignIn.signOut();
-    } on GoogleSignInException catch (error) {
-      throw _mapGoogleError(error);
-    }
+    await _safeGoogleSignOut();
   }
 
   AuthFailure _mapGoogleError(GoogleSignInException error) {
@@ -378,6 +445,23 @@ class FirebaseAuthService implements AuthService {
           AuthFailureReason.misconfigured,
           'Add this website domain in Firebase Authentication settings.',
         );
+      case 'configuration-not-found':
+        return const AuthFailure(
+          AuthFailureReason.misconfigured,
+          'Firebase Authentication is not enabled for this project yet. '
+          'Enable it in the Firebase Console.',
+        );
+      case 'operation-not-allowed':
+        return const AuthFailure(
+          AuthFailureReason.misconfigured,
+          'Google sign-in is not enabled in Firebase Authentication settings.',
+        );
+      case 'account-exists-with-different-credential':
+        return const AuthFailure(
+          AuthFailureReason.unknown,
+          'An account already exists for this email. Sign in with email and '
+          'password instead.',
+        );
       default:
         return AuthFailure(
           AuthFailureReason.unknown,
@@ -401,7 +485,8 @@ class FirebaseAuthService implements AuthService {
       case 'email-already-in-use':
         return const AuthFailure(
           AuthFailureReason.unknown,
-          'An account already exists for this email. Sign in instead.',
+          'An account already exists for this email. Sign in with email or '
+          'Continue with Google instead.',
         );
       case 'weak-password':
         return const AuthFailure(
@@ -427,6 +512,18 @@ class FirebaseAuthService implements AuthService {
         return const AuthFailure(
           AuthFailureReason.network,
           'Cannot reach the server. Check your connection.',
+        );
+      case 'configuration-not-found':
+        return const AuthFailure(
+          AuthFailureReason.misconfigured,
+          'Firebase Authentication is not enabled for this project yet. '
+          'Enable it in the Firebase Console.',
+        );
+      case 'operation-not-allowed':
+        return const AuthFailure(
+          AuthFailureReason.misconfigured,
+          'Email/password sign-in is not enabled in Firebase Authentication '
+          'settings.',
         );
       default:
         return AuthFailure(
