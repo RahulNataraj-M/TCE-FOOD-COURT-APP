@@ -132,6 +132,7 @@ async function provisionWithAdminSdk(accounts, serviceAccountPath) {
       .collection('users')
       .doc(user.uid)
       .set(profileOf(account), { merge: true });
+    await auth.setCustomUserClaims(user.uid, { role: account.role });
     results.push({ ...profileOf(account), uid: user.uid, created });
   }
   return results;

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../controllers/cart_controller.dart';
 import '../models/menu_item.dart';
 import '../services/app_scope.dart';

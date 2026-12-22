@@ -46,6 +46,7 @@ exports.enforceStudentEmailDomain = beforeUserCreated(async (event) => {
  * rules can verify `request.auth.token.role` without extra `get()` reads.
  */
 exports.syncUserRoleClaim = onDocumentWritten('users/{userId}', async (event) => {
+  const before = event.data?.before?.data();
   const after = event.data?.after?.data();
   const uid = event.params.userId;
   if (!after) return;
@@ -53,6 +54,13 @@ exports.syncUserRoleClaim = onDocumentWritten('users/{userId}', async (event) =>
   const role = ['student', 'staff', 'admin'].includes(after.role)
     ? after.role
     : 'student';
+  const prevRole = before
+    ? (['student', 'staff', 'admin'].includes(before.role)
+      ? before.role
+      : 'student')
+    : null;
+  if (prevRole === role) return;
+
   await admin.auth().setCustomUserClaims(uid, { role });
 });
 
@@ -86,22 +94,29 @@ exports.createVerifiedOrder = onCall(async (request) => {
   const orderRef = db.collection('orders').doc();
 
   const savedOrder = await db.runTransaction(async (txn) => {
-    const verifiedItems = [];
-    let total = 0;
-
+    // Combine duplicate menu item entries so each document is read & updated once.
+    const requestedByDoc = new Map();
     for (const entry of rawItems) {
       const docId = typeof entry?.docId === 'string' ? entry.docId.trim() : '';
       const quantity = Number.isInteger(entry?.quantity) ? entry.quantity : 0;
       if (!docId || quantity <= 0 || quantity > 50) {
         throw new HttpsError('invalid-argument', 'Invalid item or quantity.');
       }
+      const nextQty = (requestedByDoc.get(docId) || 0) + quantity;
+      if (nextQty > 50) {
+        throw new HttpsError('invalid-argument', 'Item quantity exceeds limit of 50.');
+      }
+      requestedByDoc.set(docId, nextQty);
+    }
 
+    // Firestore requires ALL reads to execute before ANY writes in a transaction.
+    const menuEntries = [];
+    for (const [docId, quantity] of requestedByDoc.entries()) {
       const menuRef = db.collection('menu_items').doc(docId);
       const menuSnap = await txn.get(menuRef);
       if (!menuSnap.exists) {
         throw new HttpsError('not-found', `Menu item ${docId} no longer exists.`);
       }
-
       const menuData = menuSnap.data();
       if (menuData.available === false) {
         throw new HttpsError(
@@ -109,12 +124,20 @@ exports.createVerifiedOrder = onCall(async (request) => {
           `${menuData.name} is currently unavailable.`,
         );
       }
-
       const unitPrice = Number(menuData.price);
       if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
         throw new HttpsError('failed-precondition', 'Invalid item price.');
       }
+      menuEntries.push({ docId, quantity, menuRef, menuData, unitPrice });
+    }
 
+    const counterSnap = await txn.get(counterRef);
+    const nextSeq = (counterSnap.exists ? Number(counterSnap.data().seq || 0) : 0) + 1;
+
+    // Writes begin only after all reads above have completed.
+    const verifiedItems = [];
+    let total = 0;
+    for (const { docId, quantity, menuRef, menuData, unitPrice } of menuEntries) {
       total += unitPrice * quantity;
       verifiedItems.push({
         docId,
@@ -122,14 +145,11 @@ exports.createVerifiedOrder = onCall(async (request) => {
         quantity,
         unitPrice,
       });
-
       txn.update(menuRef, {
         timesOrdered: admin.firestore.FieldValue.increment(quantity),
       });
     }
 
-    const counterSnap = await txn.get(counterRef);
-    const nextSeq = (counterSnap.exists ? Number(counterSnap.data().seq || 0) : 0) + 1;
     txn.set(counterRef, { seq: nextSeq }, { merge: true });
 
     const displayId = `#TCE-${today.slice(4)}-${String(nextSeq).padStart(3, '0')}`;

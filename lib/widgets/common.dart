@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/order.dart';
 import '../theme/app_theme.dart';
 
@@ -18,7 +18,8 @@ class IniAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = label.isEmpty ? '?' : label.trim().substring(0, 1).toUpperCase();
+    final trimmed = label.trim();
+    final text = trimmed.isEmpty ? '?' : trimmed.substring(0, 1).toUpperCase();
     return Container(
       width: size,
       height: size,
@@ -64,9 +65,16 @@ class FoodImage extends StatelessWidget {
         height: height,
         fit: fit,
         errorBuilder: (context, error, stack) {
-          return IniAvatar(
-            label: fallbackLabel,
-            background: AppColors.surfaceContainerHighest,
+          return SizedBox(
+            width: width,
+            height: height,
+            child: IniAvatar(
+              label: fallbackLabel,
+              size: width != null && height != null
+                  ? (width! < height! ? width! : height!)
+                  : double.infinity,
+              background: AppColors.surfaceContainerHighest,
+            ),
           );
         },
       ),

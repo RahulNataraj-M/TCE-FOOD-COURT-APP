@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../controllers/cart_controller.dart';
 import '../models/order.dart';
@@ -478,7 +478,7 @@ class _StatusTimeline extends StatelessWidget {
         Positioned(
           left: 0,
           right: 0,
-          top: 16,
+          top: 7,
           child: Container(height: 2, color: AppColors.surfaceContainerHigh),
         ),
         Row(

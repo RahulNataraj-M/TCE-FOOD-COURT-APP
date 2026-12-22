@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/app_role.dart';
 import '../services/app_scope.dart';
@@ -492,7 +492,15 @@ class _RegistrationDialogState extends State<_RegistrationDialog> {
                 controller: _phone,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(labelText: 'Phone number'),
-                validator: (value) => _required(value, 'phone number'),
+                validator: (value) {
+                  final trimmed = value?.trim() ?? '';
+                  if (trimmed.isEmpty) return 'Enter your phone number.';
+                  final digits = trimmed.replaceAll(RegExp(r'\D'), '');
+                  if (digits.length < 10) {
+                    return 'Enter a valid phone number (at least 10 digits).';
+                  }
+                  return null;
+                },
               ),
               TextFormField(
                 controller: _email,

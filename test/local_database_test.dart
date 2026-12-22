@@ -28,14 +28,26 @@ void main() {
         rating: 4.4,
         timesOrdered: 12,
       ),
+      MenuItem(
+        docId: 'dosa-1',
+        name: 'Dosa',
+        description: 'Crispy pancake',
+        price: 70,
+        imageAsset: 'assets/images.jpeg',
+        category: 'Breakfast',
+        available: false,
+      ),
     ]);
 
     final menu = await db.readMenu();
-    expect(menu, hasLength(1));
-    expect(menu.single.docId, 'vada-1');
-    expect(menu.single.name, 'Vada');
-    expect(menu.single.price, 25);
-    expect(menu.single.timesOrdered, 12);
+    expect(menu, hasLength(2));
+    final vada = menu.firstWhere((item) => item.docId == 'vada-1');
+    final dosa = menu.firstWhere((item) => item.docId == 'dosa-1');
+    expect(vada.name, 'Vada');
+    expect(vada.price, 25);
+    expect(vada.timesOrdered, 12);
+    expect(vada.available, isTrue);
+    expect(dosa.available, isFalse);
   });
 
   test('order cache persists items, metadata, and status updates', () async {
