@@ -8,10 +8,8 @@ import 'package:tce_foodcourt_app/services/local_database.dart';
 void main() {
   setUpAll(sqfliteFfiInit);
 
-  LocalDatabase openDatabase() => LocalDatabase(
-    factory: databaseFactoryFfi,
-    path: inMemoryDatabasePath,
-  );
+  LocalDatabase openDatabase() =>
+      LocalDatabase(factory: databaseFactoryFfi, path: inMemoryDatabasePath);
 
   test('menu cache round-trips items', () async {
     final db = openDatabase();
@@ -50,6 +48,7 @@ void main() {
       userEmail: 'student@student.tce.edu',
       paymentMethod: 'upi',
       paymentStatus: 'pending_gateway',
+      replacementFee: 8,
       pickupCode: '4321',
       items: const [
         OrderItem(name: 'Chicken Biriyani', quantity: 1, unitPrice: 150),
@@ -63,6 +62,7 @@ void main() {
     expect(stored.single.total, 150);
     expect(stored.single.userEmail, 'student@student.tce.edu');
     expect(stored.single.paymentMethod, 'upi');
+    expect(stored.single.replacementFee, 8);
     expect(stored.single.pickupCode, '4321');
     expect(stored.single.items.single.name, 'Chicken Biriyani');
     expect(stored.single.status, OrderStatus.placed);

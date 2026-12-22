@@ -134,8 +134,9 @@ void main() {
       await firestore.collection('orders').doc('remote-order').set({
         'displayId': '#TCE-REMOTE',
         'userId': 'uid-1',
-        'total': 120,
+        'total': 126,
         'status': 'preparing',
+        'replacementFee': 6,
         'placedAt': Timestamp.fromDate(DateTime.parse('2026-01-02T10:00:00Z')),
         'items': [
           {'name': 'Chicken Rice', 'quantity': 1, 'unitPrice': 120},
@@ -158,9 +159,11 @@ void main() {
 
       expect(emissions.first.single.id, '#TCE-CACHED');
       expect(emissions.last.single.id, '#TCE-REMOTE');
+      expect(emissions.last.single.replacementFee, 6);
 
       final cached = await db.readOrders('uid-1');
       expect(cached.single.id, '#TCE-REMOTE');
+      expect(cached.single.replacementFee, 6);
     },
   );
 

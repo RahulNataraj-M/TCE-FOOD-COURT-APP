@@ -38,6 +38,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen> {
   @override
   Widget build(BuildContext context) {
     final order = _order;
+    final isReplacement = order?.replacementFee != null;
     if (order == null) {
       return Scaffold(
         backgroundColor: AppColors.surface,
@@ -107,8 +108,8 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen> {
               children: [
                 const _SuccessIcon(),
                 const SizedBox(height: AppSpacing.lg),
-                const Text(
-                  'Payment Successful',
+                Text(
+                  isReplacement ? 'Replacement Saved' : 'Payment Successful',
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w600,
@@ -117,8 +118,12 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: AppSpacing.xs),
-                const Text(
-                  'Your order has been placed successfully.',
+                Text(
+                  isReplacement
+                      ? order.replacementFee == 0
+                            ? 'No replacement fee is due.'
+                            : 'Payment is pending. The replacement fee is due at the counter.'
+                      : 'Your order has been placed successfully.',
                   style: TextStyle(
                     fontSize: 16,
                     height: 24 / 16,
@@ -137,9 +142,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen> {
                       // Opens the order history inside the current tab so the
                       // Home/Profile bottom bar stays visible.
                       Navigator.of(context).pushAndRemoveUntil(
-                        MaterialPageRoute(
-                          builder: (_) => const OrdersScreen(),
-                        ),
+                        MaterialPageRoute(builder: (_) => const OrdersScreen()),
                         (route) => route.isFirst,
                       );
                     },
@@ -168,9 +171,7 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen> {
                   child: OutlinedButton(
                     onPressed: () {
                       MainShellScope.maybeOf(context)?.selectTab(0);
-                      Navigator.of(context).popUntil(
-                        (route) => route.isFirst,
-                      );
+                      Navigator.of(context).popUntil((route) => route.isFirst);
                     },
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.primary,
@@ -244,11 +245,40 @@ class _OrderDetailsCard extends StatelessWidget {
           ],
           const Divider(color: AppColors.borderSubtle, height: AppSpacing.md),
           _DetailRow(label: 'Total Amount', value: '₹${order.total}'),
+          if (order.replacementFee != null) ...[
+            const Divider(color: AppColors.borderSubtle, height: AppSpacing.md),
+            _DetailRow(
+              label: order.replacementFee == 0
+                  ? 'Replacement Fee'
+                  : 'Replacement Fee Due',
+              value: '₹${order.replacementFee}',
+            ),
+          ],
+          if (order.paymentMethod != null) ...[
+            const Divider(color: AppColors.borderSubtle, height: AppSpacing.md),
+            _DetailRow(
+              label: 'Payment Method',
+              value: _paymentMethodLabel(order.paymentMethod!),
+            ),
+          ],
           const Divider(color: AppColors.borderSubtle, height: AppSpacing.md),
           const _StatusRow(),
         ],
       ),
     );
+  }
+
+  String _paymentMethodLabel(String method) {
+    switch (method) {
+      case 'upi':
+        return 'UPI';
+      case 'card':
+        return 'Credit / Debit Card';
+      case 'netBanking':
+        return 'Net Banking';
+      default:
+        return method;
+    }
   }
 }
 

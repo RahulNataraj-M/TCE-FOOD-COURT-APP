@@ -94,6 +94,20 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Application settings are readable to signed-in campus users and editable
+    // only by admins.
+    match /app_settings/{settingId} {
+      allow read: if isTceStudent() || isStaff() || isAdmin();
+      allow create, update: if settingId == 'general'
+                            && isAdmin()
+                            && request.resource.data.keys()
+                                .hasOnly(['replacementFeePercent'])
+                            && request.resource.data.replacementFeePercent is number
+                            && request.resource.data.replacementFeePercent >= 0
+                            && request.resource.data.replacementFeePercent <= 100;
+      allow delete: if false;
+    }
+
     // Server-managed daily order counters (Cloud Functions only).
     match /counters/{counterId} {
       allow read, write: if false;

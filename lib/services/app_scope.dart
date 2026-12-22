@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart' hide MenuController;
 
 import '../controllers/menu_controller.dart';
 import '../controllers/orders_controller.dart';
+import '../repositories/app_settings_repository.dart';
 import '../repositories/menu_repository.dart';
 import '../repositories/order_repository.dart';
 import '../repositories/support_repository.dart';
@@ -18,6 +19,7 @@ import 'local_database.dart';
 class AppServices {
   AppServices({
     required this.authService,
+    required this.settingsRepository,
     required this.menuRepository,
     required this.orderRepository,
     required this.userRepository,
@@ -32,6 +34,7 @@ class AppServices {
   factory AppServices.production() {
     final authService = FirebaseAuthService();
     final localDatabase = LocalDatabase();
+    final settingsRepository = AppSettingsRepository();
     final menuRepository = MenuRepository(localDatabase: localDatabase);
     final orderRepository = OrderRepository(
       authService: authService,
@@ -39,6 +42,7 @@ class AppServices {
     );
     return AppServices(
       authService: authService,
+      settingsRepository: settingsRepository,
       menuRepository: menuRepository,
       orderRepository: orderRepository,
       userRepository: UserRepository(),
@@ -56,6 +60,7 @@ class AppServices {
   }
 
   final AuthService authService;
+  final AppSettingsRepository settingsRepository;
   final MenuRepository menuRepository;
   final OrderRepository orderRepository;
   final UserRepository userRepository;
@@ -85,11 +90,7 @@ class AppServices {
 
 /// Makes [AppServices] available to the widget tree.
 class AppScope extends InheritedWidget {
-  const AppScope({
-    super.key,
-    required this.services,
-    required super.child,
-  });
+  const AppScope({super.key, required this.services, required super.child});
 
   final AppServices services;
 

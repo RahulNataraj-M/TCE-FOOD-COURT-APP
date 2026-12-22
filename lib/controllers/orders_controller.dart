@@ -137,17 +137,30 @@ class OrdersController extends ChangeNotifier {
     }
   }
 
-  /// Replaces a `placed` [oldOrder] by cancelling it and placing [replacement].
+  /// Atomically replaces a `placed` [oldOrder] with [replacement].
   ///
   /// Throws [StateError] if [oldOrder] is already being prepared or completed.
   Future<Order> replaceOrder(Order oldOrder, Order replacement) async {
     if (oldOrder.status != OrderStatus.placed) {
-      throw StateError(
-        'Only orders in Placed status can be replaced.',
-      );
+      throw StateError('Only orders in Placed status can be replaced.');
     }
-    await cancelOrder(oldOrder);
-    return placeOrder(replacement);
+    final saved = await _repository.replaceOrder(oldOrder, replacement);
+    final oldKey = orderKey(oldOrder);
+    _cancelledIds.remove(oldKey);
+    _orders = [
+      saved,
+      for (final existing in _orders)
+        if (orderKey(existing) == oldKey)
+          existing.copyWith(status: OrderStatus.cancelled)
+        else if (orderKey(existing) != orderKey(saved))
+          existing,
+    ];
+    _lastError = null;
+    notifyListeners();
+    if (_ordersSubscription == null) {
+      await load();
+    }
+    return saved;
   }
 
   /// (Re)subscribes to the signed-in user's live order list.

@@ -20,15 +20,12 @@ class OrderDetailScreen extends StatelessWidget {
         ? 'Items added to your cart'
         : 'Added available items. Unavailable: ${skipped.join(', ')}';
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        behavior: SnackBarBehavior.floating,
-      ),
+      SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating),
     );
     if (CartController.instance.itemCount > 0) {
-      Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const CartScreen()),
-      );
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const CartScreen()));
     }
   }
 
@@ -61,6 +58,15 @@ class OrderDetailScreen extends StatelessWidget {
               child: _ItemRow(item: item),
             ),
           const SizedBox(height: AppSpacing.md),
+          if (order.replacementFee != null) ...[
+            _TotalRow(
+              total: order.replacementFee!,
+              label: order.replacementFee == 0
+                  ? 'Replacement fee'
+                  : 'Replacement fee due',
+            ),
+            const SizedBox(height: AppSpacing.xs),
+          ],
           _TotalRow(total: order.total),
           const SizedBox(height: AppSpacing.xl),
           SizedBox(
@@ -203,16 +209,17 @@ class _ItemRow extends StatelessWidget {
 
 class _TotalRow extends StatelessWidget {
   final int total;
+  final String label;
 
-  const _TotalRow({required this.total});
+  const _TotalRow({required this.total, this.label = 'Total'});
 
   @override
   Widget build(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        const Text(
-          'Total',
+        Text(
+          label,
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w600,

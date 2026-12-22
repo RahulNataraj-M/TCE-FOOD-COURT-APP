@@ -29,7 +29,7 @@ class LocalDatabase {
   bool _unavailable = false;
 
   static const String _databaseName = 'tce_foodcourt.db';
-  static const int _schemaVersion = 3;
+  static const int _schemaVersion = 4;
 
   DatabaseFactory get _databaseFactory => _factory ?? databaseFactory;
 
@@ -43,7 +43,8 @@ class LocalDatabase {
 
     try {
       final dbPath =
-          _path ?? path.join(await _databaseFactory.getDatabasesPath(), _databaseName);
+          _path ??
+          path.join(await _databaseFactory.getDatabasesPath(), _databaseName);
       final db = await _databaseFactory.openDatabase(
         dbPath,
         options: OpenDatabaseOptions(
@@ -86,6 +87,7 @@ class LocalDatabase {
         status TEXT NOT NULL,
         paymentMethod TEXT,
         paymentStatus TEXT,
+        replacementFee INTEGER,
         pickupCode TEXT,
         placedAt INTEGER NOT NULL,
         items TEXT NOT NULL
@@ -97,7 +99,11 @@ class LocalDatabase {
     await batch.commit(noResult: true);
   }
 
-  Future<void> _upgradeSchema(Database db, int oldVersion, int newVersion) async {
+  Future<void> _upgradeSchema(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {
     // The cache can always be rebuilt from Firestore, so recreate tables cleanly
     // across schema versions.
     await db.transaction((txn) async {
@@ -148,7 +154,10 @@ class LocalDatabase {
   }
 
   /// Replaces [userId]'s cached orders with [orders].
-  Future<void> cacheOrders(Iterable<Order> orders, {required String userId}) async {
+  Future<void> cacheOrders(
+    Iterable<Order> orders, {
+    required String userId,
+  }) async {
     final db = await _open();
     if (db == null) return;
 
@@ -255,6 +264,7 @@ class LocalDatabase {
       'status': order.status.name,
       'paymentMethod': order.paymentMethod,
       'paymentStatus': order.paymentStatus,
+      'replacementFee': order.replacementFee,
       'pickupCode': order.pickupCode,
       'placedAt': order.placedAt.toUtc().millisecondsSinceEpoch,
       'items': jsonEncode([
@@ -295,6 +305,9 @@ class LocalDatabase {
       userEmail: row['userEmail']?.toString(),
       paymentMethod: row['paymentMethod']?.toString(),
       paymentStatus: row['paymentStatus']?.toString(),
+      replacementFee: row['replacementFee'] == null
+          ? null
+          : _asInt(row['replacementFee']),
       pickupCode: row['pickupCode']?.toString(),
       items: items,
       total: _asInt(row['total']),

@@ -32,6 +32,9 @@ class AppConfig {
   /// Top-level collection storing reported order/app issues.
   static const String supportTicketsCollection = 'support_tickets';
 
+  /// Firestore collection containing application-wide settings.
+  static const String settingsCollection = 'app_settings';
+
   /// Campus food court helpdesk numbers (configurable for deployment).
   static const String foodCourtPhone = '+91 452 248 2240';
   static const String foodCourtAdminPhone = '+91 452 248 2241';

@@ -36,6 +36,10 @@ class Order {
   /// Payment state (e.g. `pending_gateway`, `paid_campus_counter`).
   final String? paymentStatus;
 
+  /// Replacement surcharge, which is the outstanding amount due for a
+  /// replacement order.
+  final int? replacementFee;
+
   /// 4-digit pickup verification PIN shown to the student and staff.
   final String? pickupCode;
 
@@ -52,6 +56,7 @@ class Order {
     this.userEmail,
     this.paymentMethod,
     this.paymentStatus,
+    this.replacementFee,
     this.pickupCode,
   });
 
@@ -70,6 +75,7 @@ class Order {
     String? userEmail,
     String? paymentMethod,
     String? paymentStatus,
+    int? replacementFee,
     String? pickupCode,
   }) {
     return Order(
@@ -83,6 +89,7 @@ class Order {
       userEmail: userEmail ?? this.userEmail,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       paymentStatus: paymentStatus ?? this.paymentStatus,
+      replacementFee: replacementFee ?? this.replacementFee,
       pickupCode: pickupCode ?? this.pickupCode,
     );
   }
@@ -99,6 +106,7 @@ class Order {
       if (userEmail != null) 'userEmail': userEmail,
       if (paymentMethod != null) 'paymentMethod': paymentMethod,
       if (paymentStatus != null) 'paymentStatus': paymentStatus,
+      if (replacementFee != null) 'replacementFee': replacementFee,
       if (pickupCode != null) 'pickupCode': pickupCode,
       'items': [
         for (final item in items)
@@ -167,9 +175,7 @@ class SampleOrders {
       total: 100,
       placedAt: DateTime.now().subtract(const Duration(days: 5)),
       status: OrderStatus.completed,
-      items: const [
-        OrderItem(name: 'Veg Roll', quantity: 2, unitPrice: 50),
-      ],
+      items: const [OrderItem(name: 'Veg Roll', quantity: 2, unitPrice: 50)],
     ),
   ];
 }

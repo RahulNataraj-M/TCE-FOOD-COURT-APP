@@ -51,6 +51,39 @@ class OrderRepository {
     return saved;
   }
 
+  /// Atomically cancels [oldOrder] and creates its replacement.
+  Future<Order> replaceOrder(Order oldOrder, Order replacement) async {
+    final uid = _uid;
+    if (uid == null) {
+      throw StateError('Cannot replace an order without a signed-in user.');
+    }
+    final oldDocId = oldOrder.docId;
+    if (oldDocId == null) {
+      throw StateError('Cannot replace an order that is not persisted.');
+    }
+
+    final email = _authService?.currentUser?.email;
+    final replacementRef = _orders.doc();
+    final data = replacement.toMap();
+    data['userId'] = uid;
+    if (email != null) data['userEmail'] = email;
+    data['placedAt'] = Timestamp.fromDate(replacement.placedAt.toUtc());
+
+    final batch = _db.batch();
+    batch.update(_orders.doc(oldDocId), {'status': OrderStatus.cancelled.name});
+    batch.set(replacementRef, data);
+    await batch.commit();
+
+    final saved = replacement.copyWith(
+      docId: replacementRef.id,
+      userId: uid,
+      userEmail: email,
+    );
+    await _localDatabase?.updateOrderStatus(oldDocId, OrderStatus.cancelled);
+    await _localDatabase?.cacheOrder(saved, userId: uid);
+    return saved;
+  }
+
   /// Loads the signed-in user's recent orders, newest first. Returns an empty
   /// list when signed out.
   ///
@@ -215,6 +248,9 @@ class OrderRepository {
       userEmail: data['userEmail']?.toString(),
       paymentMethod: data['paymentMethod']?.toString(),
       paymentStatus: data['paymentStatus']?.toString(),
+      replacementFee: data['replacementFee'] == null
+          ? null
+          : _asInt(data['replacementFee']),
       pickupCode: data['pickupCode']?.toString(),
     );
   }

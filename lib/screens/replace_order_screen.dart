@@ -9,8 +9,8 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import 'order_confirmation_screen.dart';
 
-/// Allows a student to replace an active `placed` order with another available
-/// item from the live menu, cancelling the old order and creating the new one.
+/// Allows a student to replace one line in an active order with an available
+/// menu item within that line's recorded value.
 class ReplaceOrderScreen extends StatefulWidget {
   final Order? order;
 
@@ -23,32 +23,128 @@ class ReplaceOrderScreen extends StatefulWidget {
 class _ReplaceOrderScreenState extends State<ReplaceOrderScreen> {
   bool _isReplacing = false;
   String? _selectedOrderKey;
+  int? _selectedItemIndex;
+  MenuItem? _selectedReplacement;
+  String? _selectedPaymentMethod;
+  Stream<double>? _replacementFeePercentStream;
 
-  Future<void> _replaceWith(Order currentOrder, MenuItem replacement) async {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _replacementFeePercentStream ??= AppScope.of(
+      context,
+    ).settingsRepository.watchReplacementFeePercent();
+  }
+
+  int _replacementFee(int replacementLineTotal, double percent) {
+    if (percent == 0) return 0;
+    final roundedFee = (replacementLineTotal * percent / 100).round();
+    return roundedFee == 0 ? 1 : roundedFee;
+  }
+
+  String _formatPercent(double percent) {
+    return percent == percent.roundToDouble()
+        ? percent.toStringAsFixed(0)
+        : percent.toString();
+  }
+
+  bool _isSameMenuItem(MenuItem first, MenuItem second) {
+    if (first.docId != null && second.docId != null) {
+      return first.docId == second.docId;
+    }
+    return first.name == second.name && first.category == second.category;
+  }
+
+  Future<void> _confirmReplacement(
+    Order currentOrder,
+    double feePercent,
+  ) async {
     if (_isReplacing) return;
-    final diff = replacement.price - currentOrder.total;
-    final diffText = diff == 0
-        ? 'No price difference.'
-        : diff < 0
-            ? 'Refund of ₹${diff.abs()} will be processed.'
-            : 'Extra ₹$diff payable for the replacement.';
+    final selectedIndex = _selectedItemIndex;
+    final selectedReplacement = _selectedReplacement;
+    final paymentMethod = _selectedPaymentMethod;
+    if (selectedIndex == null ||
+        selectedReplacement == null ||
+        paymentMethod == null ||
+        selectedIndex < 0 ||
+        selectedIndex >= currentOrder.items.length) {
+      return;
+    }
+
+    MenuItem? replacement;
+    for (final item in AppScope.of(context).menuController.items) {
+      if (item.available &&
+          item.price > 0 &&
+          _isSameMenuItem(item, selectedReplacement)) {
+        replacement = item;
+        break;
+      }
+    }
+    final eligibleReplacement = replacement;
+    if (eligibleReplacement == null) {
+      setState(() {
+        _selectedReplacement = null;
+        _selectedPaymentMethod = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'That replacement is no longer available. Choose another.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final originalLine = currentOrder.items[selectedIndex];
+    final replacementLineTotal =
+        eligibleReplacement.price * originalLine.quantity;
+    if (replacementLineTotal > originalLine.total) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('The replacement exceeds the selected item’s total.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    if (currentOrder.total < originalLine.total) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'The selected item total is inconsistent with the order.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final fee = _replacementFee(replacementLineTotal, feePercent);
+    final newTotal =
+        currentOrder.total - originalLine.total + replacementLineTotal + fee;
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Replacement'),
+        title: const Text('Confirm Item Replacement'),
         content: Text(
-          'Cancel ${currentOrder.id} and replace with 1 × ${replacement.name} '
-          '(₹${replacement.price})?\n\n$diffText',
+          'Replace ${originalLine.name} × ${originalLine.quantity} with '
+          '${eligibleReplacement.name} × ${originalLine.quantity}?\n\n'
+          'Replacement total: ₹$replacementLineTotal '
+          '(within the recorded ₹${originalLine.total} line total)\n'
+          '${_formatPercent(feePercent)}% replacement fee: ₹$fee\n'
+          '${fee == 0 ? 'No replacement fee is due.' : 'Fee due now: ₹$fee via ${_paymentMethodLabel(paymentMethod)}.'}\n\n'
+          '${fee == 0 ? 'No gateway payment is due.' : 'Payment remains pending until a payment gateway is configured.'}',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Keep Current'),
+            onPressed: _isReplacing ? null : () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep Item'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Replace Order'),
+            child: Text('Confirm • ₹$fee'),
           ),
         ],
       ),
@@ -63,18 +159,18 @@ class _ReplaceOrderScreenState extends State<ReplaceOrderScreen> {
     try {
       final newOrder = Order(
         id: Order.generateDisplayId(),
-        total: replacement.price,
+        total: newTotal,
         placedAt: DateTime.now(),
-        paymentMethod: currentOrder.paymentMethod ?? 'upi',
-        paymentStatus: 'pending_gateway',
+        paymentMethod: paymentMethod,
+        paymentStatus: fee == 0 ? 'no_fee' : 'pending_gateway',
+        replacementFee: fee,
         pickupCode: Order.generatePickupCode(),
-        items: [
-          OrderItem(
-            name: replacement.name,
-            quantity: 1,
-            unitPrice: replacement.price,
+        items: List<OrderItem>.of(currentOrder.items)
+          ..[selectedIndex] = OrderItem(
+            name: eligibleReplacement.name,
+            quantity: originalLine.quantity,
+            unitPrice: eligibleReplacement.price,
           ),
-        ],
       );
       final saved = await ordersController.replaceOrder(currentOrder, newOrder);
       if (!mounted) return;
@@ -107,111 +203,279 @@ class _ReplaceOrderScreenState extends State<ReplaceOrderScreen> {
         children: [
           const _ReplaceHeader(),
           Expanded(
-            child: ListenableBuilder(
-              listenable: Listenable.merge([ordersController, menuController]),
-              builder: (context, _) {
-                final explicitOrder = widget.order;
-                final activeOrders = ordersController.activeOrders;
-
-                Order? currentOrder;
-                final showPicker =
-                    explicitOrder == null && activeOrders.length > 1;
-                if (explicitOrder != null) {
-                  currentOrder =
-                      ordersController.findOrder(explicitOrder) ?? explicitOrder;
-                } else if (activeOrders.isNotEmpty) {
-                  final selectedKey = _selectedOrderKey;
-                  currentOrder = activeOrders.firstWhere(
-                    (o) => OrdersController.orderKey(o) == selectedKey,
-                    orElse: () => activeOrders.firstWhere(
-                      (o) => o.status == OrderStatus.placed,
-                      orElse: () => activeOrders.first,
+            child: StreamBuilder<double>(
+              stream: _replacementFeePercentStream,
+              builder: (context, feeSnapshot) {
+                if (feeSnapshot.hasError) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpacing.marginMobile),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            FirebaseErrors.describe(feeSnapshot.error!),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          FilledButton(
+                            onPressed: () => setState(() {
+                              _replacementFeePercentStream = AppScope.of(
+                                context,
+                              ).settingsRepository.watchReplacementFeePercent();
+                            }),
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 }
-
-                if (currentOrder == null || !currentOrder.isActive) {
-                  return const _EmptyReplaceState(
-                    title: 'No active order to replace',
-                    subtitle: 'Place an order first before requesting a replacement.',
-                  );
+                if (!feeSnapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
                 }
+                final feePercent = feeSnapshot.data!;
+                return ListenableBuilder(
+                  listenable: Listenable.merge([
+                    ordersController,
+                    menuController,
+                  ]),
+                  builder: (context, _) {
+                    final explicitOrder = widget.order;
+                    final activeOrders = ordersController.activeOrders;
 
-                final targetOrder = currentOrder;
+                    Order? currentOrder;
+                    final showPicker =
+                        explicitOrder == null && activeOrders.length > 1;
+                    if (explicitOrder != null) {
+                      currentOrder =
+                          ordersController.findOrder(explicitOrder) ??
+                          explicitOrder;
+                    } else if (activeOrders.isNotEmpty) {
+                      final selectedKey = _selectedOrderKey;
+                      currentOrder = activeOrders.firstWhere(
+                        (o) => OrdersController.orderKey(o) == selectedKey,
+                        orElse: () => activeOrders.firstWhere(
+                          (o) => o.status == OrderStatus.placed,
+                          orElse: () => activeOrders.first,
+                        ),
+                      );
+                    }
 
-                if (!showPicker && targetOrder.status != OrderStatus.placed) {
-                  return _EmptyReplaceState(
-                    title: 'Order cannot be replaced',
-                    subtitle:
-                        'Order ${targetOrder.id} is already ${targetOrder.status.name}. Only orders in Placed status can be replaced.',
-                  );
-                }
+                    if (currentOrder == null || !currentOrder.isActive) {
+                      return const _EmptyReplaceState(
+                        title: 'No active order to replace',
+                        subtitle:
+                            'Place an order first before requesting a replacement.',
+                      );
+                    }
 
-                final replacements = menuController.items
-                    .where((item) => item.available)
-                    .toList();
+                    final targetOrder = currentOrder;
 
-                return ListView(
-                  padding: const EdgeInsets.all(AppSpacing.marginMobile),
-                  children: [
-                    if (showPicker) ...[
-                      _SectionLabel(
-                        'Select Order to Replace (${activeOrders.length})',
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      for (final order in activeOrders)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                          child: _CurrentOrderCard(
-                            order: order,
-                            selectable: true,
-                            selected:
-                                OrdersController.orderKey(order) ==
-                                OrdersController.orderKey(targetOrder),
-                            onTap: () => setState(
-                              () => _selectedOrderKey =
-                                  OrdersController.orderKey(order),
+                    if (targetOrder.status != OrderStatus.placed) {
+                      return _EmptyReplaceState(
+                        title: 'Order cannot be replaced',
+                        subtitle:
+                            'Order ${targetOrder.id} is already ${targetOrder.status.name}. Only orders in Placed status can be replaced.',
+                      );
+                    }
+
+                    final selectedIndex = _selectedItemIndex;
+                    final selectedLine =
+                        selectedIndex != null &&
+                            selectedIndex >= 0 &&
+                            selectedIndex < targetOrder.items.length
+                        ? targetOrder.items[selectedIndex]
+                        : null;
+                    final replacements = selectedLine == null
+                        ? const <MenuItem>[]
+                        : menuController.items
+                              .where(
+                                (item) =>
+                                    item.available &&
+                                    item.price > 0 &&
+                                    item.name != selectedLine.name &&
+                                    item.price * selectedLine.quantity <=
+                                        selectedLine.total,
+                              )
+                              .toList();
+                    MenuItem? replacement;
+                    final selectedReplacement = _selectedReplacement;
+                    if (selectedReplacement != null) {
+                      for (final item in replacements) {
+                        if (_isSameMenuItem(item, selectedReplacement)) {
+                          replacement = item;
+                          break;
+                        }
+                      }
+                    }
+                    final replacementTotal =
+                        selectedLine == null || replacement == null
+                        ? 0
+                        : replacement.price * selectedLine.quantity;
+                    final fee = replacement == null
+                        ? 0
+                        : _replacementFee(replacementTotal, feePercent);
+
+                    return ListView(
+                      padding: const EdgeInsets.all(AppSpacing.marginMobile),
+                      children: [
+                        if (showPicker) ...[
+                          _SectionLabel(
+                            'Select Order to Replace (${activeOrders.length})',
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          for (final order in activeOrders)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: AppSpacing.sm,
+                              ),
+                              child: _CurrentOrderCard(
+                                order: order,
+                                selectable: true,
+                                selected:
+                                    OrdersController.orderKey(order) ==
+                                    OrdersController.orderKey(targetOrder),
+                                onTap: order.status != OrderStatus.placed
+                                    ? null
+                                    : () => setState(() {
+                                        _selectedOrderKey =
+                                            OrdersController.orderKey(order);
+                                        _selectedItemIndex = null;
+                                        _selectedReplacement = null;
+                                        _selectedPaymentMethod = null;
+                                      }),
+                              ),
+                            ),
+                          const SizedBox(height: AppSpacing.md),
+                        ] else ...[
+                          const _SectionLabel('Current Order'),
+                          const SizedBox(height: AppSpacing.xs),
+                          _CurrentOrderCard(order: targetOrder),
+                          const SizedBox(height: AppSpacing.lg),
+                        ],
+                        const _SectionLabel('Choose the item to replace'),
+                        const SizedBox(height: AppSpacing.sm),
+                        for (
+                          var index = 0;
+                          index < targetOrder.items.length;
+                          index++
+                        )
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.sm,
+                            ),
+                            child: _OrderLineCard(
+                              line: targetOrder.items[index],
+                              selected: selectedIndex == index,
+                              onTap: () => setState(() {
+                                _selectedItemIndex = index;
+                                _selectedReplacement = null;
+                                _selectedPaymentMethod = null;
+                              }),
                             ),
                           ),
-                        ),
-                      const SizedBox(height: AppSpacing.md),
-                    ] else ...[
-                      const _SectionLabel('Current Order'),
-                      const SizedBox(height: AppSpacing.xs),
-                      _CurrentOrderCard(order: targetOrder),
-                      const SizedBox(height: AppSpacing.lg),
-                    ],
-                    if (targetOrder.status != OrderStatus.placed)
-                      Container(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceContainerLowest,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.borderSubtle),
-                        ),
-                        child: Text(
-                          'Order ${targetOrder.id} is already ${targetOrder.status.name} and can no longer be replaced. Select a Placed order above.',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            color: AppColors.error,
+                        if (selectedLine != null) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          _SectionLabel(
+                            'Replacement options within ₹${selectedLine.total}',
                           ),
-                        ),
-                      )
-                    else ...[
-                      const _SectionLabel('Replace with'),
-                      const SizedBox(height: AppSpacing.sm),
-                      for (final item in replacements)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                          child: _ReplacementCard(
-                            currentTotal: targetOrder.total,
-                            item: item,
-                            isBusy: _isReplacing,
-                            onReplace: () => _replaceWith(targetOrder, item),
+                          const SizedBox(height: AppSpacing.sm),
+                          if (replacements.isEmpty)
+                            const Text(
+                              'No available menu items fit within this item’s recorded total.',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: AppColors.secondary,
+                              ),
+                            ),
+                          for (final item in replacements)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: AppSpacing.sm,
+                              ),
+                              child: _ReplacementCard(
+                                quantity: selectedLine.quantity,
+                                fee: _replacementFee(
+                                  item.price * selectedLine.quantity,
+                                  feePercent,
+                                ),
+                                item: item,
+                                selected: replacement == item,
+                                isBusy: _isReplacing,
+                                onSelect: () => setState(() {
+                                  _selectedReplacement = item;
+                                  _selectedPaymentMethod = null;
+                                }),
+                              ),
+                            ),
+                        ],
+                        if (replacement != null && selectedLine != null) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          const _SectionLabel('Choose payment method again'),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            'Replacement fee: ₹$fee (${_formatPercent(feePercent)}%, rounded to the nearest rupee${feePercent == 0 ? '' : '; minimum ₹1'}).',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: AppColors.onSurface,
+                            ),
                           ),
-                        ),
-                    ],
-                  ],
+                          const SizedBox(height: AppSpacing.xs),
+                          Wrap(
+                            spacing: AppSpacing.sm,
+                            children: [
+                              for (final method in const [
+                                ('upi', 'UPI'),
+                                ('card', 'Credit / Debit Card'),
+                                ('netBanking', 'Net Banking'),
+                              ])
+                                ChoiceChip(
+                                  label: Text(method.$2),
+                                  selected: _selectedPaymentMethod == method.$1,
+                                  onSelected: _isReplacing
+                                      ? null
+                                      : (selected) => setState(
+                                          () => _selectedPaymentMethod =
+                                              selected ? method.$1 : null,
+                                        ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          const Text(
+                            'Payment is not processed in-app yet. The selected method is saved; any fee remains pending for counter payment.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.secondary,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton(
+                              onPressed:
+                                  _isReplacing || _selectedPaymentMethod == null
+                                  ? null
+                                  : () => _confirmReplacement(
+                                      targetOrder,
+                                      feePercent,
+                                    ),
+                              child: _isReplacing
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : Text('Replace item • Pay ₹$fee'),
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
                 );
               },
             ),
@@ -229,9 +493,7 @@ class _ReplaceHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       color: AppColors.surface,
-      padding: EdgeInsets.only(
-        top: MediaQuery.of(context).padding.top,
-      ),
+      padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top),
       child: Row(
         children: [
           IconButton(
@@ -288,10 +550,7 @@ class _EmptyReplaceState extends StatelessWidget {
             const SizedBox(height: AppSpacing.xs),
             Text(
               subtitle,
-              style: const TextStyle(
-                fontSize: 15,
-                color: AppColors.secondary,
-              ),
+              style: const TextStyle(fontSize: 15, color: AppColors.secondary),
               textAlign: TextAlign.center,
             ),
           ],
@@ -335,8 +594,9 @@ class _CurrentOrderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final summary =
-        order.items.map((i) => '${i.name} × ${i.quantity}').join(', ');
+    final summary = order.items
+        .map((i) => '${i.name} × ${i.quantity}')
+        .join(', ');
     final card = Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
@@ -366,10 +626,7 @@ class _CurrentOrderCard extends StatelessWidget {
                 color: AppColors.surfaceContainer,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Icon(
-                Icons.receipt_long,
-                color: AppColors.primary,
-              ),
+              child: const Icon(Icons.receipt_long, color: AppColors.primary),
             ),
             const SizedBox(width: AppSpacing.md),
           ],
@@ -422,116 +679,204 @@ class _CurrentOrderCard extends StatelessWidget {
   }
 }
 
-class _ReplacementCard extends StatelessWidget {
-  final int currentTotal;
-  final MenuItem item;
-  final bool isBusy;
-  final VoidCallback onReplace;
+class _OrderLineCard extends StatelessWidget {
+  final OrderItem line;
+  final bool selected;
+  final VoidCallback onTap;
 
-  const _ReplacementCard({
-    required this.currentTotal,
-    required this.item,
-    required this.isBusy,
-    required this.onReplace,
+  const _OrderLineCard({
+    required this.line,
+    required this.selected,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final diff = item.price - currentTotal;
-    final refund = diff < 0;
-    final diffAbs = diff.abs();
-    final diffLabel = diff == 0
-        ? 'Same price'
-        : refund
-            ? 'Refund: ₹$diffAbs'
-            : 'Pay extra: ₹$diffAbs';
-
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.borderSubtle),
-        boxShadow: const [
-          BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2)),
-        ],
-      ),
-      child: Row(
-        children: [
-          FoodImage(
-            asset: item.imageAsset,
-            fallbackLabel: item.name,
-            width: 80,
-            height: 80,
-            borderRadius: BorderRadius.circular(8),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? AppColors.primary : AppColors.borderSubtle,
+            width: selected ? 2 : 1,
           ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.name,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '₹${item.price}',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.primary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  diffLabel,
-                  style: TextStyle(
-                    fontSize: 12,
-                    letterSpacing: 0.6,
-                    fontWeight: FontWeight.w600,
-                    color: diff == 0
-                        ? AppColors.secondary
-                        : refund
-                            ? AppColors.successGreen
-                            : AppColors.error,
-                  ),
-                ),
-              ],
+        ),
+        child: Row(
+          children: [
+            Icon(
+              selected ? Icons.radio_button_checked : Icons.radio_button_off,
+              color: selected ? AppColors.primary : AppColors.secondary,
             ),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          SizedBox(
-            height: 40,
-            child: FilledButton(
-              onPressed: isBusy ? null : onReplace,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryContainer,
-                foregroundColor: AppColors.onPrimary,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: const Text(
-                'Replace',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.6,
-                ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${line.name} × ${line.quantity}',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Recorded line total: ₹${line.total}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.secondary,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-        ],
+            Text(
+              '₹${line.total}',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primary,
+              ),
+            ),
+          ],
+        ),
       ),
     );
+  }
+}
+
+class _ReplacementCard extends StatelessWidget {
+  final int quantity;
+  final int fee;
+  final MenuItem item;
+  final bool selected;
+  final bool isBusy;
+  final VoidCallback onSelect;
+
+  const _ReplacementCard({
+    required this.quantity,
+    required this.fee,
+    required this.item,
+    required this.selected,
+    required this.isBusy,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lineTotal = item.price * quantity;
+
+    return InkWell(
+      onTap: isBusy ? null : onSelect,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.sm),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? AppColors.primary : AppColors.borderSubtle,
+            width: selected ? 2 : 1,
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Colors.black12,
+              blurRadius: 8,
+              offset: Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            FoodImage(
+              asset: item.imageAsset,
+              fallbackLabel: item.name,
+              width: 80,
+              height: 80,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.name,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '₹${item.price} × $quantity = ₹$lineTotal',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    '5% fee: ₹$fee',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      letterSpacing: 0.6,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.secondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            SizedBox(
+              height: 40,
+              child: FilledButton(
+                onPressed: isBusy ? null : onSelect,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primaryContainer,
+                  foregroundColor: AppColors.onPrimary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: Text(
+                  selected ? 'Selected' : 'Select',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _paymentMethodLabel(String method) {
+  switch (method) {
+    case 'upi':
+      return 'UPI';
+    case 'card':
+      return 'Credit / Debit Card';
+    case 'netBanking':
+      return 'Net Banking';
+    default:
+      return method;
   }
 }

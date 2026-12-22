@@ -14,12 +14,16 @@ import 'package:tce_foodcourt_app/models/menu_item.dart';
 import 'package:tce_foodcourt_app/models/order.dart';
 import 'package:tce_foodcourt_app/repositories/menu_repository.dart';
 import 'package:tce_foodcourt_app/repositories/order_repository.dart';
+import 'package:tce_foodcourt_app/repositories/app_settings_repository.dart';
 import 'package:tce_foodcourt_app/repositories/support_repository.dart';
 import 'package:tce_foodcourt_app/repositories/user_repository.dart';
 import 'package:tce_foodcourt_app/screens/cancel_order_screen.dart';
 import 'package:tce_foodcourt_app/screens/profile_screen.dart';
 import 'package:tce_foodcourt_app/services/app_scope.dart';
 import 'package:tce_foodcourt_app/services/auth_service.dart';
+
+const _testAdminEmail = 'admin@tce.edu';
+const _testAdminPassword = 'password';
 
 /// [AuthService] backed by `firebase_auth_mocks`.
 ///
@@ -107,11 +111,15 @@ class MockAuthService extends AuthService {
   final orderRepository = OrderRepository(firestore: db, authService: auth);
   final services = AppServices(
     authService: auth,
+    settingsRepository: AppSettingsRepository(firestore: db),
     menuRepository: menuRepository,
     orderRepository: orderRepository,
     userRepository: UserRepository(firestore: db),
     supportRepository: SupportRepository(firestore: db, authService: auth),
-    menuController: MenuController(repository: menuRepository, authService: auth),
+    menuController: MenuController(
+      repository: menuRepository,
+      authService: auth,
+    ),
     ordersController: OrdersController(
       repository: orderRepository,
       authService: auth,
@@ -511,15 +519,16 @@ void main() {
 
   testWidgets('Admin sign-in opens the management dashboard', (tester) async {
     final auth = MockAuthService()..overrideRole = AppRole.admin;
-    final test = buildTestServices(authService: auth);
+    final firestore = FakeFirebaseFirestore();
+    final test = buildTestServices(authService: auth, firestore: firestore);
     await tester.pumpWidget(TceFoodCourtApp(services: test.services));
 
     await tester.tap(find.text('Admin'));
     await tester.pumpAndSettle();
     expect(find.text('Admin Login'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField).at(0), 'admin@tce.edu');
-    await tester.enterText(find.byType(TextField).at(1), 'password');
+    await tester.enterText(find.byType(TextField).at(0), _testAdminEmail);
+    await tester.enterText(find.byType(TextField).at(1), _testAdminPassword);
     final signIn = find.text('Sign in');
     await tester.ensureVisible(signIn);
     await tester.tap(signIn);
@@ -527,6 +536,28 @@ void main() {
 
     expect(find.text('Manage Menu'), findsOneWidget);
     expect(find.text('Users'), findsOneWidget);
+
+    await tester.tap(find.text('Profile').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Admin Profile'), findsOneWidget);
+    final editFee = find.byKey(const Key('edit-replacement-fee'));
+    await tester.ensureVisible(editFee);
+    await tester.pumpAndSettle();
+    await tester.tap(editFee);
+    await tester.pumpAndSettle();
+    final feeField = find.byKey(const Key('replacement-fee-percent'));
+    expect(tester.widget<TextField>(feeField).enabled, isTrue);
+    await tester.enterText(feeField, '7.5');
+    expect(tester.widget<TextField>(feeField).controller!.text, '7.5');
+    await tester.tap(find.byKey(const Key('save-replacement-fee')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Replacement fee updated to 7.5%.'), findsOneWidget);
+    final settings = await firestore
+        .collection('app_settings')
+        .doc('general')
+        .get();
+    expect(settings.data()?['replacementFeePercent'], 7.5);
   });
 
   testWidgets('Unavailable menu items are hidden from students', (
@@ -562,88 +593,145 @@ void main() {
     expect(find.text('Sold Out Dosa'), findsNothing);
   });
 
-  testWidgets('Replacing an active order cancels the old one and places the replacement', (
-    tester,
-  ) async {
-    final firestore = FakeFirebaseFirestore();
-    final test = buildTestServices(firestore: firestore);
-    await tester.pumpWidget(TceFoodCourtApp(services: test.services));
-    await tester.ensureVisible(find.text('Continue with Google'));
-    await tester.tap(find.text('Continue with Google'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'Replacing an order line charges its fee and asks for payment method',
+    (tester) async {
+      final firestore = FakeFirebaseFirestore();
+      final test = buildTestServices(firestore: firestore);
+      await tester.pumpWidget(TceFoodCourtApp(services: test.services));
+      await tester.ensureVisible(find.text('Continue with Google'));
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
 
-    // Place an initial order.
-    await tester.ensureVisible(find.text('Order'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Order'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Add').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('View Cart'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Proceed to Payment'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Pay ₹150'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('View Order'));
-    await tester.pumpAndSettle();
+      // Place an initial order.
+      await tester.ensureVisible(find.text('Order'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Order'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View Cart'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Proceed to Payment'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pay ₹150'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View Order'));
+      await tester.pumpAndSettle();
 
-    // Replace the active order.
-    await tester.tap(find.widgetWithText(FilledButton, 'Replace Order'));
-    await tester.pumpAndSettle();
+      // Replace the active order.
+      await tester.tap(find.widgetWithText(FilledButton, 'Replace Order'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Replace Order'), findsWidgets);
-    await tester.tap(find.widgetWithText(FilledButton, 'Replace').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Replace Order'));
-    await tester.pumpAndSettle();
+      expect(find.text('Replace Order'), findsWidgets);
+      await tester.tap(find.text('Chicken Biriyani × 1').last);
+      await tester.pumpAndSettle();
+      final replaceScrollView = find.byType(widgets.Scrollable).last;
+      final chickenRice = find.text('Chicken Rice').last;
+      await tester.scrollUntilVisible(
+        chickenRice,
+        200,
+        scrollable: replaceScrollView,
+      );
+      final chickenRiceCard = find
+          .ancestor(of: chickenRice, matching: find.byType(Container))
+          .first;
+      await tester.tap(
+        find
+            .descendant(
+              of: chickenRiceCard,
+              matching: find.widgetWithText(FilledButton, 'Select'),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Payment Successful'), findsOneWidget);
-    final orders = await firestore.collection('orders').get();
-    expect(orders.docs, hasLength(2));
-    expect(
-      orders.docs.where((d) => d.data()['status'] == 'cancelled'),
-      hasLength(1),
-    );
-    expect(
-      orders.docs.where((d) => d.data()['status'] == 'placed'),
-      hasLength(1),
-    );
-  });
+      final replaceButton = find.widgetWithText(
+        FilledButton,
+        'Replace item • Pay ₹6',
+      );
+      await tester.scrollUntilVisible(
+        find.text('CHOOSE PAYMENT METHOD AGAIN'),
+        200,
+        scrollable: replaceScrollView,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(replaceButton).onPressed, isNull);
+      await tester.scrollUntilVisible(
+        find.text('UPI'),
+        200,
+        scrollable: replaceScrollView,
+      );
+      await tester.tap(find.text('UPI'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        replaceButton,
+        200,
+        scrollable: replaceScrollView,
+      );
+      await tester.tap(replaceButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm • ₹6'));
+      await tester.pumpAndSettle();
 
-  testWidgets('Contact screen submits feedback and problem reports to Firestore', (
-    tester,
-  ) async {
-    final firestore = FakeFirebaseFirestore();
-    final test = buildTestServices(firestore: firestore);
-    await tester.pumpWidget(TceFoodCourtApp(services: test.services));
-    await tester.ensureVisible(find.text('Continue with Google'));
-    await tester.tap(find.text('Continue with Google'));
-    await tester.pumpAndSettle();
+      expect(find.text('Replacement Saved'), findsOneWidget);
+      final orders = await firestore.collection('orders').get();
+      expect(orders.docs, hasLength(2));
+      expect(
+        orders.docs.where((d) => d.data()['status'] == 'cancelled'),
+        hasLength(1),
+      );
+      expect(
+        orders.docs.where((d) => d.data()['status'] == 'placed'),
+        hasLength(1),
+      );
+      final replacementOrder = orders.docs
+          .singleWhere((doc) => doc.data()['status'] == 'placed')
+          .data();
+      expect(replacementOrder['total'], 126);
+      expect(replacementOrder['replacementFee'], 6);
+      expect(replacementOrder['paymentMethod'], 'upi');
+      expect(replacementOrder['paymentStatus'], 'pending_gateway');
+      expect(replacementOrder['items'], [
+        {'name': 'Chicken Rice', 'quantity': 1, 'unitPrice': 120},
+      ]);
+    },
+  );
 
-    await tester.ensureVisible(find.text('Contact Us'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Contact Us'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'Contact screen submits feedback and problem reports to Firestore',
+    (tester) async {
+      final firestore = FakeFirebaseFirestore();
+      final test = buildTestServices(firestore: firestore);
+      await tester.pumpWidget(TceFoodCourtApp(services: test.services));
+      await tester.ensureVisible(find.text('Continue with Google'));
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.byType(TextField).first,
-      'Great biriyani and fast service!',
-    );
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Submit Feedback'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Submit Feedback'));
-    await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Contact Us'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Contact Us'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Thank you!'), findsOneWidget);
-    final feedbackDocs = await firestore.collection('feedback').get();
-    expect(feedbackDocs.docs, hasLength(1));
-    expect(
-      feedbackDocs.docs.single.data()['message'],
-      'Great biriyani and fast service!',
-    );
-  });
+      await tester.enterText(
+        find.byType(TextField).first,
+        'Great biriyani and fast service!',
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Submit Feedback'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Submit Feedback'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Thank you!'), findsOneWidget);
+      final feedbackDocs = await firestore.collection('feedback').get();
+      expect(feedbackDocs.docs, hasLength(1));
+      expect(
+        feedbackDocs.docs.single.data()['message'],
+        'Great biriyani and fast service!',
+      );
+    },
+  );
 
   testWidgets(
     'Cancel Order from Home shows both active orders and cancels the previous one',
@@ -709,14 +797,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Previous order is cancelled, newer order remains active and visible.
-      expect(
-        (await olderRef.get()).data()?['status'],
-        'cancelled',
-      );
-      expect(
-        (await newerRef.get()).data()?['status'],
-        'placed',
-      );
+      expect((await olderRef.get()).data()?['status'], 'cancelled');
+      expect((await newerRef.get()).data()?['status'], 'placed');
       expect(find.text('#TCE1002'), findsOneWidget);
       expect(test.services.ordersController.activeOrders, hasLength(1));
       expect(test.services.ordersController.activeOrders.single.id, '#TCE1002');
@@ -727,6 +809,9 @@ void main() {
     'Replace Order from Home shows both active orders and replaces the previous one',
     (tester) async {
       final firestore = FakeFirebaseFirestore();
+      await firestore.collection('app_settings').doc('general').set({
+        'replacementFeePercent': 8,
+      });
       final test = buildTestServices(firestore: firestore);
       await tester.pumpWidget(TceFoodCourtApp(services: test.services));
       await tester.ensureVisible(find.text('Continue with Google'));
@@ -735,12 +820,13 @@ void main() {
 
       final olderRef = await firestore.collection('orders').add({
         'displayId': '#TCE2001',
-        'total': 150,
+        'total': 290,
         'status': 'placed',
         'placedAt': DateTime(2026, 12, 22, 12, 0),
         'userId': 'test-uid-1',
         'items': [
           {'name': 'Chicken Biriyani', 'quantity': 1, 'unitPrice': 150},
+          {'name': 'Dosa', 'quantity': 2, 'unitPrice': 70},
         ],
       });
       final newerRef = await firestore.collection('orders').add({
@@ -770,17 +856,64 @@ void main() {
       await tester.tap(find.text('#TCE2001'));
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(
-        find.widgetWithText(FilledButton, 'Replace').first,
-      );
-      await tester.tap(find.widgetWithText(FilledButton, 'Replace').first);
+      await tester.tap(find.text('Dosa × 2').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Replace Order'));
+      expect(find.text('Chicken Rice'), findsNothing);
+      final replaceScrollView = find.byType(widgets.Scrollable).last;
+      final vegNoodles = find.text('Veg Noodles');
+      await tester.scrollUntilVisible(
+        vegNoodles,
+        200,
+        scrollable: replaceScrollView,
+      );
+      await tester.tap(vegNoodles);
+      await tester.pumpAndSettle();
+      expect(find.text('Selected'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('CHOOSE PAYMENT METHOD AGAIN'),
+        200,
+        scrollable: replaceScrollView,
+      );
+      expect(find.text('CHOOSE PAYMENT METHOD AGAIN'), findsOneWidget);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('UPI'),
+        200,
+        scrollable: replaceScrollView,
+      );
+      await tester.tap(find.text('UPI'));
+      await tester.pumpAndSettle();
+      final replaceButton = find.widgetWithText(
+        FilledButton,
+        'Replace item • Pay ₹11',
+      );
+      await tester.scrollUntilVisible(
+        replaceButton,
+        200,
+        scrollable: replaceScrollView,
+      );
+      await tester.tap(replaceButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm • ₹11'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Payment Successful'), findsOneWidget);
+      expect(find.text('Replacement Saved'), findsOneWidget);
       expect((await olderRef.get()).data()?['status'], 'cancelled');
       expect((await newerRef.get()).data()?['status'], 'placed');
+      final replacement =
+          (await firestore
+                  .collection('orders')
+                  .where('status', isEqualTo: 'placed')
+                  .get())
+              .docs
+              .singleWhere((doc) => doc.id != newerRef.id)
+              .data();
+      expect(replacement['total'], 301);
+      expect(replacement['replacementFee'], 11);
+      expect(replacement['items'], [
+        {'name': 'Chicken Biriyani', 'quantity': 1, 'unitPrice': 150},
+        {'name': 'Veg Noodles', 'quantity': 2, 'unitPrice': 70},
+      ]);
     },
   );
 
@@ -797,7 +930,11 @@ void main() {
     for (final width in [156.0, 280.0, 320.0, 390.0]) {
       tester.view.physicalSize = Size(width, 800);
       await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull, reason: 'overflow at width $width');
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: 'overflow at width $width',
+      );
     }
   });
 }
