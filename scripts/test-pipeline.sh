@@ -18,8 +18,8 @@ for arg in "$@"; do
   esac
 done
 
-echo "==> [1/4] Running static & configuration checks (Node test runner)..."
-node --test scripts/static-checks.mjs
+echo "==> [1/4] Running static, config & Cloud Functions checks (Node test runner)..."
+node --test scripts/static-checks.mjs scripts/functions-test.mjs
 
 if [[ "$STATIC_ONLY" == "true" ]]; then
   echo "==> Static-only mode requested; skipping Flutter stages."

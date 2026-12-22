@@ -42,7 +42,7 @@ class MenuItem {
       category: _asString(data['category']),
       rating: _asDouble(data['rating']),
       timesOrdered: _asInt(data['timesOrdered']),
-      available: data['available'] != false,
+      available: _asBool(data['available'], defaultValue: true),
       docId: docId,
     );
   }
@@ -99,6 +99,17 @@ int _asInt(Object? value) {
 double _asDouble(Object? value) {
   if (value is num) return value.toDouble();
   return double.tryParse(value?.toString() ?? '') ?? 0;
+}
+
+bool _asBool(Object? value, {bool defaultValue = false}) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) {
+    final normalized = value.trim().toLowerCase();
+    if (normalized == 'true' || normalized == '1') return true;
+    if (normalized == 'false' || normalized == '0') return false;
+  }
+  return defaultValue;
 }
 
 class CartItem {

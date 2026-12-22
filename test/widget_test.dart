@@ -1,7 +1,7 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
-import 'package:flutter/material.dart' hide MenuController;
+import 'package:material_ui/material_ui.dart' hide MenuController;
 import 'package:flutter/widgets.dart' as widgets;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -21,6 +21,7 @@ import 'package:tce_foodcourt_app/screens/cancel_order_screen.dart';
 import 'package:tce_foodcourt_app/screens/profile_screen.dart';
 import 'package:tce_foodcourt_app/services/app_scope.dart';
 import 'package:tce_foodcourt_app/services/auth_service.dart';
+import 'package:tce_foodcourt_app/services/firebase_errors.dart';
 
 const _testAdminEmail = 'admin@tce.edu';
 const _testAdminPassword = 'password';
@@ -916,6 +917,21 @@ void main() {
       ]);
     },
   );
+
+  test('FirebaseErrors prioritizes FirebaseAuthException over FirebaseException', () {
+    expect(
+      FirebaseErrors.describe(
+        FirebaseAuthException(code: 'network-request-failed'),
+      ),
+      'Cannot reach the server. Check your connection.',
+    );
+    expect(
+      FirebaseErrors.describe(
+        FirebaseAuthException(code: 'account-exists-with-different-credential'),
+      ),
+      'This account is already registered with another sign-in method.',
+    );
+  });
 
   testWidgets('Login screen does not overflow on narrow viewports', (
     tester,

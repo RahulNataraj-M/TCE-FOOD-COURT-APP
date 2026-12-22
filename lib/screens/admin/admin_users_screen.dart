@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../models/app_role.dart';
 import '../../models/user_profile.dart';
@@ -113,13 +113,15 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
   }
 
   List<UserProfile> get _filtered {
-    if (_search.isEmpty) return _users;
-    final q = _search.toLowerCase();
+    final q = _search.trim().toLowerCase();
+    if (q.isEmpty) return _users;
     return _users
         .where(
           (u) =>
               u.fullName.toLowerCase().contains(q) ||
-              u.email.toLowerCase().contains(q),
+              u.email.toLowerCase().contains(q) ||
+              u.phoneNumber.toLowerCase().contains(q) ||
+              u.role.label.toLowerCase().contains(q),
         )
         .toList();
   }

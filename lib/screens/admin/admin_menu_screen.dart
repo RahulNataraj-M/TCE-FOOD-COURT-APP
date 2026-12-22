@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../models/menu_item.dart';
 import '../../services/app_scope.dart';
@@ -104,7 +104,15 @@ class _AdminMenuScreenState extends State<AdminMenuScreen> {
 
     final messenger = ScaffoldMessenger.of(context);
     final docId = item.docId;
-    if (docId == null) return;
+    if (docId == null) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Cannot delete this item because its ID is missing.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     try {
       await AppScope.of(context).menuRepository.deleteItem(docId);
     } on Object catch (error) {
