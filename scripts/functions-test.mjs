@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import Module, { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -17,23 +17,6 @@ class MockHttpsError extends Error {
 
 function loadFunctionsWithMocks(state) {
   const fnPath = require.resolve(path.join(ROOT, 'functions', 'index.js'));
-  const adminPath = require.resolve('firebase-admin', {
-    paths: [path.join(ROOT, 'functions')],
-  });
-  const httpsPath = require.resolve('firebase-functions/v2/https', {
-    paths: [path.join(ROOT, 'functions')],
-  });
-  const fsPath = require.resolve('firebase-functions/v2/firestore', {
-    paths: [path.join(ROOT, 'functions')],
-  });
-  const idPath = require.resolve('firebase-functions/v2/identity', {
-    paths: [path.join(ROOT, 'functions')],
-  });
-
-  const saved = new Map();
-  for (const p of [fnPath, adminPath, httpsPath, fsPath, idPath]) {
-    saved.set(p, require.cache[p]);
-  }
 
   const docRef = (collection, id) => {
     const resolvedId = id || `auto_${++state.autoId}`;
@@ -106,69 +89,62 @@ function loadFunctionsWithMocks(state) {
     },
   };
 
-  const mockAdmin = {
-    initializeApp() {},
-    firestore: Object.assign(() => mockDb, {
-      FieldValue: {
-        increment: (n) => ({ __increment: n }),
-      },
-      Timestamp: {
-        now: () => ({ toDate: () => new Date('2026-12-22T06:30:00Z') }),
-      },
-    }),
-    auth: () => ({
-      async getUserByEmail(email) {
-        if (state.authUsers[email]) return state.authUsers[email];
-        const err = new Error('User not found');
-        err.code = 'auth/user-not-found';
-        throw err;
-      },
-      async setCustomUserClaims(uid, claims) {
-        state.claimsCalls.push({ uid, claims });
-      },
-    }),
-    messaging: () => ({
-      async send(msg) {
-        state.fcmMessages.push(msg);
-      },
-    }),
-  };
-
-  require.cache[adminPath] = { id: adminPath, filename: adminPath, loaded: true, exports: mockAdmin };
-  require.cache[httpsPath] = {
-    id: httpsPath,
-    filename: httpsPath,
-    loaded: true,
-    exports: {
+  const mocks = {
+    'firebase-admin': {
+      initializeApp() {},
+      firestore: Object.assign(() => mockDb, {
+        FieldValue: {
+          increment: (n) => ({ __increment: n }),
+        },
+        Timestamp: {
+          now: () => ({ toDate: () => new Date('2026-12-22T06:30:00Z') }),
+        },
+      }),
+      auth: () => ({
+        async getUserByEmail(email) {
+          if (state.authUsers[email]) return state.authUsers[email];
+          const err = new Error('User not found');
+          err.code = 'auth/user-not-found';
+          throw err;
+        },
+        async setCustomUserClaims(uid, claims) {
+          state.claimsCalls.push({ uid, claims });
+        },
+      }),
+      messaging: () => ({
+        async send(msg) {
+          state.fcmMessages.push(msg);
+        },
+      }),
+    },
+    'firebase-functions/v2/https': {
       onCall: (handler) => handler,
       HttpsError: MockHttpsError,
     },
-  };
-  require.cache[fsPath] = {
-    id: fsPath,
-    filename: fsPath,
-    loaded: true,
-    exports: {
+    'firebase-functions/v2/firestore': {
       onDocumentUpdated: (_path, handler) => handler,
       onDocumentWritten: (_path, handler) => handler,
     },
-  };
-  require.cache[idPath] = {
-    id: idPath,
-    filename: idPath,
-    loaded: true,
-    exports: {
+    'firebase-functions/v2/identity': {
       beforeUserCreated: (handler) => handler,
     },
   };
+
+  const originalLoad = Module._load;
+  Module._load = function patchedLoad(request, parent, isMain) {
+    if (Object.hasOwn(mocks, request)) {
+      return mocks[request];
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
   delete require.cache[fnPath];
 
-  const loaded = require(fnPath);
-  for (const [p, prev] of saved.entries()) {
-    if (prev) require.cache[p] = prev;
-    else delete require.cache[p];
+  try {
+    return require(fnPath);
+  } finally {
+    Module._load = originalLoad;
+    delete require.cache[fnPath];
   }
-  return loaded;
 }
 
 function makeState(overrides = {}) {
